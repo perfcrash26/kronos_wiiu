@@ -126,7 +126,7 @@ union ScspDspInstruction {
       u64 adreb : 1;
       u64 nxadr : 1;
    } part;
-   u32 all;
+   u64 all;   /* Wii U port: was u32, half the 64-bit instruction (the fields only lined up on little-endian) */
 };
 #else
 union ScspDspInstruction {
