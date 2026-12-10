@@ -1758,6 +1758,16 @@ static s32 scsp_lfo_step[32];                 // directly give the lfo counter s
 static s32 scsp_tl_table[256];                // table of values for total level attentuation
 
 static u8 scsp_reg[0x1000];
+// Wii U port: the register mirror holds each 32-bit group in host order. Byte a of a group is at a ^ 3 and word a
+// at a ^ 2 on a little-endian host, and at a itself on a big-endian host (with ^ 3 / ^ 2 there, the sound driver
+// read other registers than it wrote). Same fix as in the Yabause Wii U port.
+#ifdef WORDS_BIGENDIAN
+#define SCSP_REG_BX 0
+#define SCSP_REG_WX 0
+#else
+#define SCSP_REG_BX 3
+#define SCSP_REG_WX 2
+#endif
 
 static u8 *scsp_isr;
 static u8 *scsp_ccr;
@@ -1959,7 +1969,7 @@ scsp_dma (void)
       }
     }
   scsp.dmfl &= ~0x10;
-  scsp_ccr[0x16 ^ 3] &= 0xE0;
+  scsp_ccr[0x16 ^ SCSP_REG_BX] &= 0xE0;
 
   scsp_sound_interrupt (0x10);
   scsp_main_interrupt (0x10);
@@ -2122,7 +2132,7 @@ scsp_slot_set_b (u32 s, u32 a, u8 d)
 
   //SCSPLOG("slot %d : reg %.2X = %.2X\n", s, a & 0x1F, d);
 
-  scsp_isr[a ^ 3] = d;
+  scsp_isr[a ^ SCSP_REG_BX] = d;
 
   switch (a & 0x1F)
     {
@@ -2418,7 +2428,7 @@ scsp_slot_set_w (u32 s, s32 a, u16 d)
 
   SCSPLOG ("slot %d : reg %.2X = %.4X\n", s, a & 0x1E, d);
 
-  *(u16 *)&scsp_isr[a ^ 2] = d;
+  *(u16 *)&scsp_isr[a ^ SCSP_REG_WX] = d;
 
   switch (a & 0x1E)
     {
@@ -2648,7 +2658,7 @@ scsp_slot_set_w (u32 s, s32 a, u16 d)
 static u8
 scsp_slot_get_b (u32 s, u32 a)
 {
-  u8 val = scsp_isr[a ^ 3];
+  u8 val = scsp_isr[a ^ SCSP_REG_BX];
 
   // Mask out keyonx
   if ((a & 0x1F) == 0x00) val &= 0xEF;
@@ -2660,7 +2670,7 @@ scsp_slot_get_b (u32 s, u32 a)
 
 static u16 scsp_slot_get_w(u32 s, u32 a)
 {
-  u16 val = *(u16 *)&scsp_isr[a ^ 2];
+  u16 val = *(u16 *)&scsp_isr[a ^ SCSP_REG_WX];
 
   if ((a & 0x1E) == 0x00) return val &= 0xEFFF;
 
@@ -2680,7 +2690,7 @@ scsp_set_b (u32 a, u8 d)
       //SCSPLOG("scsp : reg %.2X = %.2X\n", a & 0x3F, d);
     }
 
-  scsp_ccr[a ^ 3] = d;
+  scsp_ccr[a ^ SCSP_REG_BX] = d;
 
   switch (a & 0x3F)
     {
@@ -2847,7 +2857,7 @@ scsp_set_w (u32 a, u16 d)
 
   //SCSPLOG("SCSP REG WRITE WORD: addr=%08X, val = %04X\n",a,d);
 
-  *(u16 *)&scsp_ccr[a ^ 2] = d;
+  *(u16 *)&scsp_ccr[a ^ SCSP_REG_WX] = d;
 
   switch (a & 0x3E)
     {
@@ -2974,7 +2984,7 @@ scsp_get_b (u32 a)
   switch (a)
     {
     case 0x01: // VER/MVOL
-      scsp_ccr[a ^ 3] &= 0x0F;
+      scsp_ccr[a ^ SCSP_REG_BX] &= 0x0F;
       break;
 
     case 0x04: // Midi flags register
@@ -3011,7 +3021,7 @@ scsp_get_b (u32 a)
       return scsp.mcipd;
     }
 
-  return scsp_ccr[a ^ 3];
+  return scsp_ccr[a ^ SCSP_REG_BX];
 }
 
 static u16
@@ -3027,7 +3037,7 @@ scsp_get_w (u32 a)
   switch (a)
     {
     case 0x00: // MEM4MB/DAC18B/VER/MVOL
-      *(u16 *)&scsp_ccr[a ^ 2] &= 0xFF0F;
+      *(u16 *)&scsp_ccr[a ^ SCSP_REG_WX] &= 0xFF0F;
       break;
 
     case 0x04: // Midi flags/MIBUF
@@ -3067,7 +3077,7 @@ scsp_get_w (u32 a)
       SCSPLOG("SCSP: unasined read %08X\n",a );
     }
 
-  return *(u16 *)&scsp_ccr[a ^ 2];
+  return *(u16 *)&scsp_ccr[a ^ SCSP_REG_WX];
 }
 
 ////////////////////////////////////////////////////////////////
@@ -4089,7 +4099,7 @@ scsp_w_b (SH2_struct *context, UNUSED u8* m, u32 a, u8 d)
 
   if (a < 0x400)
     {
-      scsp_isr[a ^ 3] = d;
+      scsp_isr[a ^ SCSP_REG_BX] = d;
       scsp_slot_write_byte(&new_scsp, a, d);
       FLUSH_SCSP ();
       return;
@@ -4177,7 +4187,7 @@ scsp_w_b (SH2_struct *context, UNUSED u8* m, u32 a, u8 d)
     {
       SCSPLOG("WARNING: scsp dsp internal w_w to %08lx w/ %04x\n", a, d);
       a &= 0x3ff;
-      scsp_dcr[a ^ 3] = d;
+      scsp_dcr[a ^ SCSP_REG_BX] = d;
       return;
     }
 
@@ -4198,7 +4208,7 @@ scsp_w_w (SH2_struct *context, UNUSED u8* m, u32 a, u16 d)
 
   if (a < 0x400)
     {
-      *(u16 *)&scsp_isr[a ^ 2] = d;
+      *(u16 *)&scsp_isr[a ^ SCSP_REG_WX] = d;
       scsp_slot_write_word(&new_scsp, a, d);
       FLUSH_SCSP ();
       return;
@@ -4256,7 +4266,7 @@ scsp_w_w (SH2_struct *context, UNUSED u8* m, u32 a, u16 d)
     {
       SCSPLOG("WARNING: scsp dsp internal w_w to %08lx w/ %04x\n", a, d);
       a &= 0x3ff;
-      *(u16 *)&scsp_dcr[a ^ 2] = d;
+      *(u16 *)&scsp_dcr[a ^ SCSP_REG_WX] = d;
       return;
     }
 
@@ -4277,9 +4287,9 @@ scsp_w_d (SH2_struct *context, UNUSED u8* m, u32 a, u32 d)
 
   if (a < 0x400)
     {
-      *(u16 *)&scsp_isr[a ^ 2] = d >> 16;
+      *(u16 *)&scsp_isr[a ^ SCSP_REG_WX] = d >> 16;
       scsp_slot_write_word(&new_scsp, a + 0, d >> 16);
-      *(u16 *)&scsp_isr[(a + 2) ^ 2] = d & 0xffff;
+      *(u16 *)&scsp_isr[(a + 2) ^ SCSP_REG_WX] = d & 0xffff;
       scsp_slot_write_word(&new_scsp, a + 2, d & 0xffff);
       FLUSH_SCSP ();
       return;
@@ -6102,7 +6112,7 @@ if (IsM68KRunning != newM68state) {
           for (i2 = 0; i2 < 0x20; i2 += 2){
             //scsp_slot_set_w (i, 0x1E - i2, scsp_slot_get_w (i, 0x1E - i2));
             u32 addr = (i << 5) + 0x1E - i2;
-            u16 val = *(u16 *)&scsp_isr[addr ^ 2];
+            u16 val = *(u16 *)&scsp_isr[addr ^ SCSP_REG_WX];
             scsp_w_w(NULL, NULL, addr, val);
           }
         }
@@ -6591,7 +6601,7 @@ ScspSlotDebugSaveRegisters (u8 slotnum, const char *filename)
   for (i = (slotnum * 0x20); i < ((slotnum+1) * 0x20); i += 2)
     {
 #ifdef WORDS_BIGENDIAN
-      ywrite (&check, (void *)&scsp_isr[i ^ 2], 1, 2, fp);
+      ywrite (&check, (void *)&scsp_isr[i ^ SCSP_REG_WX], 1, 2, fp);   /* Wii U port: was i ^ 2 */
 #else
       ywrite (&check, (void *)&scsp_isr[(i + 1) ^ 2], 1, 1, fp);
       ywrite (&check, (void *)&scsp_isr[i ^ 2], 1, 1, fp);
