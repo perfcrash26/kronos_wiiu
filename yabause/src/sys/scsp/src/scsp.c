@@ -5410,10 +5410,12 @@ static uint64_t krl_work_t0;   /* Wii U port: ledger, see ScspAsynMainCpu */
 #endif
 u64 newCycles = 0;
 
+static int scsp_thr_frame;   /* Wii U port: ScspAsynMainCpu's position in its frame, file-level for ScspStateExtra */
+
 void* ScspAsynMainCpu( void * p ){
 
   const int samplecnt = 256; // 11289600/44100
-  int frame = 0;
+#define frame scsp_thr_frame
   u64 cycleRequest = 0;
   u64 m68k_inc = 0; //how much remaining samples should be played
 
@@ -5481,6 +5483,47 @@ void* ScspAsynMainCpu( void * p ){
   }
   // YabThreadWake(YAB_THREAD_SCSP);
   return NULL;
+#undef frame
+}
+
+/* Wii U port: what save states leave out of the sound side and a replay needs to go on as the recorded run did
+   (recorded scenes, kronos_bench replay=): the CD audio ring (its level also times the CD block), the sound
+   thread's position in its frame and the cycles not yet handed to it. Between frames only (the sound thread waits).
+   buf NULL: the size. save 1: copy out, 0: copy in. */
+u32 ScspStateExtra(void *buf, int save)
+{
+   struct { u32 next_in, out_left, thr_frame, carry; u64 cycles; } v;
+   const u32 n = sizeof(cddabuf.data) + sizeof(v);
+   if (!buf)
+      return n;
+   if (save) {
+      YabThreadLock(g_scsp_set_cyc_mtx);
+      v.cycles = newCycles;
+      YabThreadUnLock(g_scsp_set_cyc_mtx);
+      v.next_in = cdda_next_in;
+      v.out_left = cdda_out_left;
+      v.thr_frame = (u32)scsp_thr_frame;
+#ifdef KRONOS_NULLVID
+      v.carry = (u32)ovl_thr_carry;
+#else
+      v.carry = 0;
+#endif
+      memcpy(buf, &v, sizeof(v));
+      memcpy((u8 *)buf + sizeof(v), cddabuf.data, sizeof(cddabuf.data));
+   } else {
+      memcpy(&v, buf, sizeof(v));
+      memcpy(cddabuf.data, (const u8 *)buf + sizeof(v), sizeof(cddabuf.data));
+      cdda_next_in = v.next_in;
+      cdda_out_left = v.out_left;
+      scsp_thr_frame = (int)v.thr_frame;
+#ifdef KRONOS_NULLVID
+      ovl_thr_carry = (int)v.carry;
+#endif
+      YabThreadLock(g_scsp_set_cyc_mtx);
+      newCycles = v.cycles;
+      YabThreadUnLock(g_scsp_set_cyc_mtx);
+   }
+   return n;
 }
 
 void ScspAddCycles(u64 cycles)

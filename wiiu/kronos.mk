@@ -33,8 +33,8 @@ INCLUDE_DIRS += $(WIIU_DIR)/measure
 ifeq ($(KR_MEASURE),1)
 	SOURCES_C += $(WIIU_DIR)/measure/krledger.c $(WIIU_DIR)/measure/krprobe.c $(WIIU_DIR)/measure/krprof.c
 endif
-# the port's additions to the core (wiiu/include/krhooks.h): SCU DMA fast path, sound-map entries
-SOURCES_C += $(WIIU_DIR)/core/scu_dma.c $(WIIU_DIR)/core/scsp_map.c
+# the port's additions to the core (wiiu/include/krhooks.h): SCU DMA fast path, sound-map entries, state extras
+SOURCES_C += $(WIIU_DIR)/core/scu_dma.c $(WIIU_DIR)/core/scsp_map.c $(WIIU_DIR)/core/state_extra.c
 ifeq ($(GX2),1)
 	# GX2=1: the GX2 renderer: vid_gx2.c replaces vid_null.c with the same
 	# emulation-side behaviour plus the recorded stream (vdp_rec.c) and the render thread (gxr_replay.c)

@@ -3036,3 +3036,49 @@ void Vdp1SwitchFrame(void)
     Vdp1Regs->EDSR >>= 1;
   }
 }
+
+/* Wii U port: VDP1 timing that save states leave out (command list progress, the draw clock, the frame change
+   flags) and a run that loads a state needs to go on as the run that saved it (recorded scenes, kronos_bench
+   savestate/loadstate .ext, wiiu/common/state_ext.h). buf NULL: the size; save 1: copy out, 0: copy in. */
+u32 Vdp1StateExtra(void *buf, int save)
+{
+   struct {
+      int vdp1_clock, nbCmdToProcess, CmdListInLoop, needVdp1draw, oldNeedVdp1draw, Vdp1LoopAddr, rasterValue,
+          lastHash;
+      u32 lastVRamBankCol, returnAddr;
+      u8 FBCRChangeUpdated, FBCREraseUpdated;
+   } v;
+   if (!buf)
+      return sizeof(v);
+   if (save) {
+      memset(&v, 0, sizeof(v));
+      v.vdp1_clock = vdp1_clock;
+      v.nbCmdToProcess = nbCmdToProcess;
+      v.CmdListInLoop = CmdListInLoop;
+      v.needVdp1draw = needVdp1draw;
+      v.oldNeedVdp1draw = oldNeedVdp1draw;
+      v.Vdp1LoopAddr = Vdp1LoopAddr;
+      v.rasterValue = rasterValue;
+      v.lastHash = lastHash;
+      v.lastVRamBankCol = lastVRamBankCol;
+      v.returnAddr = returnAddr;
+      v.FBCRChangeUpdated = FBCRChangeUpdated;
+      v.FBCREraseUpdated = FBCREraseUpdated;
+      memcpy(buf, &v, sizeof(v));
+   } else {
+      memcpy(&v, buf, sizeof(v));
+      vdp1_clock = v.vdp1_clock;
+      nbCmdToProcess = v.nbCmdToProcess;
+      CmdListInLoop = v.CmdListInLoop;
+      needVdp1draw = v.needVdp1draw;
+      oldNeedVdp1draw = v.oldNeedVdp1draw;
+      Vdp1LoopAddr = v.Vdp1LoopAddr;
+      rasterValue = v.rasterValue;
+      lastHash = v.lastHash;
+      lastVRamBankCol = v.lastVRamBankCol;
+      returnAddr = v.returnAddr;
+      FBCRChangeUpdated = v.FBCRChangeUpdated;
+      FBCREraseUpdated = v.FBCREraseUpdated;
+   }
+   return sizeof(v);
+}
