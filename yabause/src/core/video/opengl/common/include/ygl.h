@@ -25,7 +25,10 @@ extern "C" {
 
 #if defined(HAVE_LIBGL) || defined(__ANDROID__) || defined(IOS)
 
-#if defined(__LIBRETRO__)
+#if defined(__LIBRETRO__) && defined(KRONOS_NULLVID)
+    /* Wii U port: no OpenGL; the GL names the renderer state uses (wiiu/include/kronos_nullgl.h) */
+    #include "kronos_nullgl.h"
+#elif defined(__LIBRETRO__)
     #if defined(__APPLE__)
         #include <OpenGL/gl3.h>
         #define GL_TEXTURE_FETCH_BARRIER_BIT      0x00000008

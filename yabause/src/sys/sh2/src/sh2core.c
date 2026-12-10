@@ -227,6 +227,21 @@ void SH2ClearCPUConcurrency(SH2_struct *context, u8 mask) {
   }
 }
 
+#ifdef USE_CACHE
+/* Wii U port: the cache tag table is 32 MiB per CPU; it is allocated (all lines invalid) when the cache emulation
+   is first used instead of being part of SH2_struct. Every user of tagWay is behind yabsys.usecache or cacheOn. */
+static void SH2CacheTags(SH2_struct *ctx)
+{
+   if (ctx->tagWay == NULL) {
+      if ((ctx->tagWay = malloc(64 * 0x80000)) == NULL) {
+         YabErrorMsg("SH2: no memory for the cache tags\n");
+         return;
+      }
+      memset(ctx->tagWay, 0x4, 64 * 0x80000);
+   }
+}
+#endif
+
 int SH2Init(int coreid)
 {
    int i;
@@ -291,9 +306,8 @@ int SH2Init(int coreid)
    SSH2->cacheOn = 0;
 
 #ifdef USE_CACHE
-   memset(MSH2->tagWay, 0x4, 64*0x80000);
+   /* Wii U port: no tagWay yet (SH2CacheTags) */
    memset(MSH2->cacheTagArray, 0x0, 64*4*sizeof(u32));
-   memset(SSH2->tagWay, 0x4, 64*0x80000);
    memset(SSH2->cacheTagArray, 0x0, 64*4*sizeof(u32));
 #endif
    // So which core do we want?
@@ -335,6 +349,9 @@ void SH2DeInit()
    if (MSH2)
    {
       SH2TrackInfLoopDeInit(MSH2);
+#ifdef USE_CACHE
+      free(MSH2->tagWay);   /* Wii U port */
+#endif
       free(MSH2);
    }
    MSH2 = NULL;
@@ -342,6 +359,9 @@ void SH2DeInit()
    if (SSH2)
    {
       SH2TrackInfLoopDeInit(SSH2);
+#ifdef USE_CACHE
+      free(SSH2->tagWay);   /* Wii U port */
+#endif
       free(SSH2);
    }
    SSH2 = NULL;
@@ -1733,6 +1753,7 @@ void CacheWriteLong(SH2_struct *context,u8* mem, u32 addr, u32 val){
 void InvalidateCache(SH2_struct *ctx) {
 #ifdef USE_CACHE
   if (yabsys.usecache == 0) return;
+  SH2CacheTags(ctx);   /* Wii U port */
   memset(ctx->cacheLRU, 0, 64);
   memset(ctx->tagWay, 0x4, 64*0x80000);
   memset(ctx->cacheTagArray, 0x0, 64*4*sizeof(u32));
@@ -1746,6 +1767,7 @@ void enableCache(SH2_struct *context) {
   int i;
   if (yabsys.usecache == 0) return;
   if (context->cacheOn == 0) {
+    SH2CacheTags(context);   /* Wii U port */
     context->cacheOn = 1;
     context->nbCacheWay = 4;
     for (i=0x20; i < 0x30; i++)
@@ -1923,6 +1945,7 @@ u32 CacheReadLong(SH2_struct *context,u8* memory, u32 addr) {
 void CacheInvalidate(SH2_struct *context,u32 addr){
 #ifdef USE_CACHE
   if (yabsys.usecache == 0) return;
+  SH2CacheTags(context);   /* Wii U port */
   u8 line = (addr>>4)&0x3F;
   u32 tag = (addr>>10)&0x7FFFF;
   u8 way = context->tagWay[line][tag];
@@ -1949,6 +1972,7 @@ u32 FASTCALL AddressArrayReadLong(SH2_struct *context,u32 addr) {
 void FASTCALL AddressArrayWriteLong(SH2_struct *context,u32 addr, u32 val)  {
 #ifdef USE_CACHE
   if (yabsys.usecache == 0) return;
+  SH2CacheTags(context);   /* Wii U port */
   u8 line = (addr>>4)&0x3F;
   u32 tag = (addr>>10)&0x7FFFF;
   u8 valid = (addr>>2)&0x1;

@@ -480,7 +480,7 @@ typedef struct SH2_struct_s
    u8 nbCacheWay;
    u8 cacheLRU[64];
    u8 cacheData[64][4][16];
-   u8 tagWay[64][0x80000];
+   u8 (*tagWay)[0x80000];   /* Wii U port: 32 MiB, allocated only when the cache emulation is on (SH2CacheTags) */
    u32 cacheTagArray[64][4];
 #endif
    u32 cycleFrac;

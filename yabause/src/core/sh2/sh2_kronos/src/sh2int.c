@@ -177,49 +177,10 @@ static const int cacheSize[9] = {
   0x80000 //Undecoded
 };
 
-static opcode_func cache_master_bios[0x40000];
-static opcode_func cache_slave_bios[0x40000];
-static opcode_func cache_master_lowram[0x80000];
-static opcode_func cache_slave_lowram[0x80000];
-static opcode_func cache_master_cs0[0x200000];
-static opcode_func cache_slave_cs0[0x200000];
-static opcode_func cache_master_sound[0x80000];
-static opcode_func cache_slave_sound[0x80000];
-static opcode_func cache_master_vdp1[0x40000];
-static opcode_func cache_master_vdp2[0x40000];
-static opcode_func cache_slave_vdp1[0x40000];
-static opcode_func cache_slave_vdp2[0x40000];
-static opcode_func cache_master_hiram[0x80000];
-static opcode_func cache_slave_hiram[0x80000];
-static opcode_func cache_master_array[0x800];
-static opcode_func cache_slave_array[0x800];
-static opcode_func cache_master_undecoded[0x80000];
-static opcode_func cache_slave_undecoded[0x80000];
-
-static opcode_func* cacheCode[2][9] = {
-  {
-    cache_master_bios,
-    cache_master_lowram,
-    cache_master_cs0,
-    cache_master_sound,
-    cache_master_vdp1,
-    cache_master_vdp2,
-    cache_master_hiram,
-    cache_master_array,
-    cache_master_undecoded
-  },
-  {
-    cache_slave_bios,
-    cache_slave_lowram,
-    cache_slave_cs0,
-    cache_slave_sound,
-    cache_slave_vdp1,
-    cache_slave_vdp2,
-    cache_slave_hiram,
-    cache_slave_array,
-    cache_slave_undecoded
-  }
-};
+// Wii U port: the decode tables (about 2 x 19 MiB on a 32-bit host, more on 64-bit) were static arrays, all of it in
+// the program's data segment (.bss). The Wii U loader refuses apps over about 65 MiB of code and data, so they are allocated when the
+// interpreter starts (SH2KronosInterpreterInit), same sizes and order: [cpu][region] = cacheSize[region] entries.
+static opcode_func* cacheCode[2][9];
 
 opcode_func BUPEntries[10] = {
   BiosBUPSelectPartition,
@@ -343,6 +304,12 @@ int SH2KronosInterpreterInit(void)
 {
 
    int i,j;
+   for (i = 0; i < 9; i++)   // Wii U port: the decode tables, see cacheCode
+      for (j = 0; j < 2; j++)
+         if (cacheCode[j][i] == NULL && (cacheCode[j][i] = malloc(cacheSize[i] * sizeof(opcode_func))) == NULL) {
+            YabErrorMsg("SH2: no memory for the decode tables\n");
+            return -1;
+         }
    SH2SetExecSet(0);
    if (SH2Core->id == SH2CORE_KRONOS_INTERPRETER) {
      //Optimize while(1) loop
@@ -449,6 +416,12 @@ int SH2KronosInterpreterDebugInit(void)
 
 void SH2KronosInterpreterDeInit(void)
 {
+   int i, j;
+   for (i = 0; i < 9; i++)   // Wii U port: the decode tables, see cacheCode
+      for (j = 0; j < 2; j++) {
+         free(cacheCode[j][i]);
+         cacheCode[j][i] = NULL;
+      }
 }
 
 //////////////////////////////////////////////////////////////////////////////

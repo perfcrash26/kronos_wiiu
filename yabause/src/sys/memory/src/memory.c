@@ -144,7 +144,7 @@ void YabFreeMap(void * p) {
   hFMWrite = NULL;
 }
 
-#elif defined(__GNUC__)
+#elif defined(__GNUC__) && !defined(__wiiu__) /* Wii U port: no mmap (YabMemMap has no caller) */
 
 #include <stdio.h>
 #include <sys/types.h>

@@ -707,6 +707,11 @@ void YuiErrorMsg(const char *string)
 
 static int first_ctx_reset = 1;
 
+#ifdef KRONOS_NULLVID /* Wii U port: no OpenGL context */
+int YuiUseOGLOnThisThread() { return 0; }
+int YuiRevokeOGLOnThisThread() { return 0; }
+int YuiGetFB(void) { return 0; }
+#else
 int YuiUseOGLOnThisThread()
 {
   return glsm_ctl(GLSM_CTL_STATE_BIND, NULL);
@@ -721,6 +726,7 @@ int YuiGetFB(void)
 {
   return hw_render.get_current_framebuffer();
 }
+#endif
 
 void retro_reinit_av_info(void)
 {
@@ -739,7 +745,11 @@ void YuiSwapBuffers(void)
      retro_reinit_av_info();
    }
    frame_expected--;
+#ifdef KRONOS_NULLVID /* Wii U port: nothing drawn, report a repeated frame */
+   video_cb(NULL, game_width, game_height, 0);
+#else
    video_cb(RETRO_HW_FRAME_BUFFER_VALID, game_width, game_height, 0);
+#endif
 }
 
 void YuiEndOfFrame(void)
@@ -769,8 +779,10 @@ static void init_cheevos(void)
 
 static void context_reset(void)
 {
+#ifndef KRONOS_NULLVID /* Wii U port */
    glsm_ctl(GLSM_CTL_STATE_CONTEXT_RESET, NULL);
    glsm_ctl(GLSM_CTL_STATE_SETUP, NULL);
+#endif
    if (first_ctx_reset == 1)
    {
       first_ctx_reset = 0;
@@ -798,9 +810,14 @@ static void context_destroy(void)
 {
    if (VIDCore) VIDCore->DeInit();
    rendering_started = false;
+#ifndef KRONOS_NULLVID /* Wii U port */
    glsm_ctl(GLSM_CTL_STATE_CONTEXT_DESTROY, NULL);
+#endif
 }
 
+#ifdef KRONOS_NULLVID /* Wii U port: no context to ask for; context_reset runs on the first retro_run */
+static bool init_hw_context() { return true; }
+#else
 static bool try_init_context(u32 context_type)
 {
    glsm_ctx_params_t params = {0};
@@ -835,6 +852,7 @@ static bool init_hw_context()
       log_cb(RETRO_LOG_ERROR, "Failed retrieving a glcore 4.3 context, make sure your GPU has the minimum requirements and RetroArch is set properly\n");
    return found_context;
 }
+#endif
 
 /************************************
  * libretro implementation
@@ -1740,6 +1758,15 @@ bool retro_load_game_special(unsigned game_type, const struct retro_game_info *i
 void retro_unload_game(void)
 {
    YabauseDeInit();
+#ifdef KRONOS_NULLVID /* Wii U port: the next game starts like the first (kronos_bench runs several per process) */
+   first_ctx_reset = 1;
+   rendering_started = false;
+   frame_expected = 0;
+   /* the disc list: a plain image is appended at disk_total but disk_index stays where it was, and only an .m3u
+      empties the list, so every later game started disc 0, the first game loaded */
+   disk_total = 0;
+   disk_index = 0;
+#endif
 }
 
 unsigned retro_get_region(void)
@@ -1821,6 +1848,10 @@ void retro_run(void)
    // It appears polling can happen outside of HandleEvents
    update_inputs();
    frame_expected++;
+#ifdef KRONOS_NULLVID /* Wii U port: what the frontend's context reset does in the OpenGL build */
+   if (!rendering_started)
+      context_reset();
+#endif
    if (rendering_started) {
      audio_size -= soundlen;
      YabauseExec();

@@ -216,6 +216,11 @@ else
 	endif
 endif
 
+# Wii U port: no-video build (NULLVID=1, implied by platform=wiiu) and the Wii U sources; see wiiu/kronos.mk
+ifneq (,$(filter 1,$(NULLVID))$(filter wiiu,$(platform)))
+	include $(CORE_DIR)/../../../wiiu/kronos.mk
+endif
+
 M68KMAKE_EXE = m68kmake$(EXE_EXT)
 
 M68KMAKE_INC_SOURCES := $(SOURCE_DIR)/core/m68k/musashi/m68kops.h \

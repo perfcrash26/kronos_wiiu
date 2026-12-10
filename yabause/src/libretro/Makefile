@@ -217,6 +217,19 @@ else ifneq (,$(findstring vita,$(platform)))
 	ENDIANNESS_DEFINES += -DVITA
 	STATIC_LINKING = 1
 
+# Nintendo Wii U (devkitPPC + wut), Wii U port: static core library, big-endian, no OpenGL (wiiu/kronos.mk)
+else ifeq ($(platform), wiiu)
+	TARGET := $(TARGET_NAME)_libretro_$(platform).a
+	CC = $(DEVKITPPC)/bin/powerpc-eabi-gcc$(EXE_EXT)
+	CXX = $(DEVKITPPC)/bin/powerpc-eabi-g++$(EXE_EXT)
+	CC_AS = $(CC)
+	AR = $(DEVKITPPC)/bin/powerpc-eabi-ar$(EXE_EXT)
+	ENDIANNESS_DEFINES = -DWORDS_BIGENDIAN -DMSB_FIRST -D__ppc__ -DWIIU -D__wiiu__ -D__wut__ -mcpu=750 -meabi -mhard-float \
+		-ffunction-sections -fdata-sections -isystem $(DEVKITPRO)/wut/include
+	STATIC_LINKING = 1
+	HAVE_SSE = 0
+	HAVE_SYS_PARAM_H = 0
+
 else ifeq ($(platform), switch)
 	TARGET := $(TARGET_NAME)_libretro_$(platform).a
 	include $(LIBTRANSISTOR_HOME)/libtransistor.mk
