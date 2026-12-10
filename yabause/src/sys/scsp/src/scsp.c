@@ -152,6 +152,7 @@ YabSem * g_cpu_ready = NULL;
 YabMutex * g_scsp_set_cyc_mtx = NULL;
 YabMutex * g_scsp_set_cond_mtx = NULL;
 YabCond * g_scsp_set_cyc_cond = NULL;
+static YabSem * g_scsp_cyc_sem = NULL;   /* Wii U port: "cycles waiting" for ScspAsynMainCpu */
 
 #define CLOCK_SYNC_SHIFT (4)
 
@@ -4668,6 +4669,7 @@ scsp_init (u8 *scsp_ram, void (*sint_hand)(u32), void (*mint_hand)(void))
   g_scsp_set_cyc_mtx = YabThreadCreateMutex();
   g_scsp_set_cond_mtx = YabThreadCreateMutex();
   g_scsp_set_cyc_cond  = YabThreadCreateCond();
+  g_scsp_cyc_sem = YabThreadCreateSem(0);   /* Wii U port */
 
   thread_running = true;
   YabThreadStart(YAB_THREAD_SCSP, ScspAsynMainCpu, NULL);
@@ -5050,7 +5052,7 @@ ScspDeInit (void)
   ScspUnMuteAudio(1);
   scsp_mute_flags = 0;
   thread_running = false;
-  YabThreadCondSignal(g_scsp_set_cyc_cond);
+  YabSemPost(g_scsp_cyc_sem);   /* Wii U port: was the condition signal */
   YabSemPost(g_cpu_ready);
   YabSemPost(g_scsp_ready);
   // YabThreadWake(YAB_THREAD_SCSP);
@@ -5352,7 +5354,11 @@ void* ScspAsynMainCpu( void * p ){
     newCycles = 0;
     YabThreadUnLock(g_scsp_set_cyc_mtx);
     if (cycleRequest == 0){
-      YabThreadCondWait(g_scsp_set_cyc_cond, g_scsp_set_cond_mtx);
+      /* Wii U port: wait on a semaphore, not a condition taken outside the counter's lock: a signal sent
+         between the check above and the wait was lost, and if it was the frame's last one, this thread and
+         SyncCPUtoSCSP waited for each other forever. A post before the wait is kept. */
+      YabSemWait(g_scsp_cyc_sem);
+      while (YabSemTryWait(g_scsp_cyc_sem) == 0) ;   /* posts made while this thread was busy */
       YabThreadLock(g_scsp_set_cyc_mtx);
       cycleRequest = newCycles;
       newCycles = 0;
@@ -5388,10 +5394,12 @@ void* ScspAsynMainCpu( void * p ){
 
 void ScspAddCycles(u64 cycles)
 {
+    int was_empty;
     YabThreadLock(g_scsp_set_cyc_mtx);
+    was_empty = (newCycles == 0);
     newCycles += cycles;
     YabThreadUnLock(g_scsp_set_cyc_mtx);
-    YabThreadCondSignal(g_scsp_set_cyc_cond);
+    if (was_empty) YabSemPost(g_scsp_cyc_sem);   /* Wii U port: one post per empty-to-full change */
 }
 
 void ScspExecAsync() {
