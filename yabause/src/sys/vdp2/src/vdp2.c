@@ -625,7 +625,7 @@ void Vdp2HBlankIN(void) {
     }
   } else {
 // Fix : Function doesn't exist without those defines
-#if defined(HAVE_LIBGL) || defined(__ANDROID__) || defined(IOS)
+#if defined(HAVE_LIBGL) || defined(__ANDROID__) || defined(IOS) || defined(KRONOS_GX2)
   if (isSkipped == 0) waitVdp2DrawScreensEnd(yabsys.LineCount == yabsys.VBlankLineCount);
 #endif
   }
@@ -633,7 +633,7 @@ void Vdp2HBlankIN(void) {
 
 extern int vdp1_clock;
 void Vdp2StartVisibleLine(void) {
-  #if defined(HAVE_LIBGL) || defined(__ANDROID__) || defined(IOS)
+  #if defined(HAVE_LIBGL) || defined(__ANDROID__) || defined(IOS) || defined(KRONOS_GX2)
   if(yabsys.LineCount == 0) {
     //Mettre a jour la texture des index.
     //Copier la ligne 0 avec la derniere ligne

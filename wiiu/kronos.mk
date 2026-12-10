@@ -2,7 +2,8 @@
 #
 # NULLVID=1 builds the core without OpenGL and without a renderer (the emulation only, video calls go to
 # wiiu/video/vid_null.c). The Wii U build is always NULLVID; an x86 NULLVID build is the reference its memory and
-# audio hashes are compared with.
+# audio hashes are compared with. GX2=1 (with NULLVID, or on the Wii U) puts the GX2 renderer in place of
+# vid_null.c: wiiu/build-core.sh <target> GX2=1, then wiiu/build-bench.sh <target> GX2=1.
 #
 # STRICT_FP=1 (both builds): IEEE arithmetic without fast-math or fused multiply-add, so x86 and the Wii U compute
 # the same results bit for bit (as in the Yabause Wii U port).
@@ -34,7 +35,31 @@ ifeq ($(KR_MEASURE),1)
 endif
 # the port's additions to the core (wiiu/include/krhooks.h): SCU DMA fast path, sound-map entries
 SOURCES_C += $(WIIU_DIR)/core/scu_dma.c $(WIIU_DIR)/core/scsp_map.c
-SOURCES_C += $(WIIU_DIR)/video/vid_null.c
+ifeq ($(GX2),1)
+	# GX2=1: the GX2 renderer: vid_gx2.c replaces vid_null.c with the same
+	# emulation-side behaviour plus the recorded stream (vdp_rec.c) and the render thread (gxr_replay.c)
+	FLAGS += -DKRONOS_GX2
+	INCLUDE_DIRS += $(WIIU_DIR)/video
+	SOURCES_C += $(WIIU_DIR)/video/vid_gx2.c $(WIIU_DIR)/video/vdp_rec.c $(WIIU_DIR)/video/gxr_replay.c \
+		     $(WIIU_DIR)/video/gxr_vdp2.c $(WIIU_DIR)/video/gxr_vdp1.c
+	# the thin GPU layer: GX2 + CafeGLSL on the Wii U (CAFEGLSL = its wiiu-ppc install; the frontend links
+	# libcafeglsl.a), desktop GL on x86 (the test mirror; the frontend links -lEGL -lGL)
+	INCLUDE_DIRS += $(WIIU_DIR)/video/gx
+	SOURCES_C += $(WIIU_DIR)/video/gx/gx_common.c
+	ifeq ($(platform),wiiu)
+		CAFEGLSL ?= /opt/cafeglsl
+		# CafeGLSLCompiler.h takes wut's GX2 headers only with __WUT__ or __WIIU__ (the core's flags say __wut__)
+		FLAGS += -DGX_BACKEND_GX2 -D__WUT__
+		INCLUDE_DIRS += $(CAFEGLSL)/include
+		SOURCES_C += $(WIIU_DIR)/video/gx/gx_gx2.c $(WIIU_DIR)/video/gx/gx2_shcache.c
+	else
+		FLAGS += -DGX_BACKEND_GL
+		SOURCES_C += $(WIIU_DIR)/video/gx/gx_gl.c
+		LDFLAGS += -lEGL -lGL
+	endif
+else
+	SOURCES_C += $(WIIU_DIR)/video/vid_null.c
+endif
 
 # the SH-2 block cache core (id 10, option kronos_sh2core=10; 11 tests its stop path) next to Kronos's interpreter (8, the default)
 SH2PPC_DIR := $(WIIU_DIR)/sh2_ppc

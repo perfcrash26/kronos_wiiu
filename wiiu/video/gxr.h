@@ -1,0 +1,41 @@
+/* SPDX-License-Identifier: GPL-2.0-or-later (Wii U port of Kronos; see yabause/COPYING) */
+/* gxr: the render thread of the Kronos GX2 renderer (gxr_replay.c; wiiu/DESIGN-WiiU.md,
+ * 1.5, 8). It owns the GPU (Wii U: core 0, GX2 is tied to the thread that initialised it; x86: an EGL surfaceless GL
+ * context of its own), consumes the stream that vid_gx2.c records (vdp_rec.h), composes and presents.
+ *
+ * The frontend side (kronos_bench) uses the gxr_bench_* calls; it declares them weak, so a NULLVID core links too. */
+#ifndef GXR_H
+#define GXR_H
+#include <stdint.h>
+
+/* video core side (vid_gx2.c) */
+int gxr_start(void);		/* the render thread, once per process; later calls do nothing */
+void gxr_drain(void);		/* waits until the render thread has consumed everything recorded so far */
+
+/* frontend side */
+/* present=1: compose + present (and pictures); 0: the render thread only consumes the stream.
+ * shot_every=N: the picture of every Nth frame (frame tags, 1-based) is read back and hashed ("PICTURE" log line);
+ * shot_dir: where PPMs go (<dir>/<label>_f<NNNNN>.ppm), NULL = no PPM. Call before the game loads. */
+void gxr_bench_options(int present, int shot_every, const char *shot_dir, const char *label);
+void gxr_bench_shot_from(int frame);	/* no pictures before that frame tag (after gxr_bench_options) */
+void gxr_bench_gpu_ts(int on);		/* GPU timestamps: a "GPU" line with every report (GX2 only) */
+void gxr_bench_gx_invalidate(int mode);	/* gx_set_tex_invalidate (GX2): Cemu stale-copy experiment */
+void gxr_bench_frame(uint32_t frame);	/* before each retro_run: frame tag (1-based, = refrun's shot numbers) */
+void gxr_bench_after_loadstate(void);	/* VDP RAM was replaced behind the recorder's back */
+void gxr_bench_report(const char *label, int frame);	/* VREC / GXR statistics lines through the log */
+void gxr_set_log(void (*fn)(const char *line));
+void gxr_final_shutdown(void);	/* Wii U: after ProcUI released the foreground; GX2 shut down on its own thread */
+
+/* the player's screens (wiiu/player): the render thread owns the GPU, so the menus' CPU-drawn picture is handed to it.
+ * Start the thread first (gxr_bench_options(1, ...) then gxr_start(), before a game loads: the launcher needs it).
+ * gxr_ui_show: a GXR_UI_W x GXR_UI_H RGBA8 picture (0xRRGGBBAA words, opaque) is copied and shown instead of the
+ * game's (game pictures are composed but not presented meanwhile); NULL: the game's last picture again, and from
+ * then on every composed one. Returns 0 when the render thread is not up.
+ * gxr_ui_snapshot: the last composed game picture read back (RGBA8 rows, *w x *h), for the pause menu's backdrop;
+ * NULL when there is none. Call between frames, after gxr_drain; valid until the next frame runs. */
+#define GXR_UI_W 854
+#define GXR_UI_H 480
+int gxr_ui_show(const uint32_t *rgba);
+const uint8_t *gxr_ui_snapshot(unsigned *w, unsigned *h);
+
+#endif
