@@ -391,6 +391,19 @@ CACHE_LOG("%s reset\n", (context==SSH2)?"SSH2":"MSH2" );
    // Reset backtrace
    context->bt.numbacktrace = 0;
 
+   // A slave reset drops its pending interrupts: the slave's V-blank-IN / H-blank-IN IRL (scu.c) is latched until
+   // taken and nothing lowers it, so one latched while the slave was masked survived SMPC CKCHG / SSHOFF and fired
+   // in the first instructions after SSHON, before the game had a stack (MSHvSF: slave lost after the intro movie,
+   // master hung on the copyright screen). Not the master: the SCU raises its IRL only when its pending interrupt
+   // changes, so clearing it there could lose an interrupt for good.
+   if (context == SSH2)
+   {
+      context->intc.irl = 0;
+      context->intc.nmi = 0;
+      context->intPriority = 0;
+      context->intVector = 0xFF;
+   }
+
    SH2EvaluateInterrupt(context);
 
 #ifdef DMPHISTORY
