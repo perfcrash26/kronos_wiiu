@@ -314,7 +314,7 @@ static void FASTCALL UnhandledMemoryWriteLong(SH2_struct *context, UNUSED u8* me
 
 //////////////////////////////////////////////////////////////////////////////
 
-static u32 lastHWRamBankCol = 0;
+u32 lastHWRamBankCol = 0;   /* Wii U port: not static, the SH-2 recompiler (wiiu/sh2_ppc/krppc.c) keeps it too */
 
 static u8 FASTCALL HighWramMemoryReadByte(SH2_struct *context, u8* mem, u32 addr)
 {
@@ -388,7 +388,7 @@ static void FASTCALL HighWramMemoryWriteLong(SH2_struct *context, u8* mem, u32 a
 
 //////////////////////////////////////////////////////////////////////////////
 
-static u32 lastLWRamBankCol = 0;
+u32 lastLWRamBankCol = 0;   /* Wii U port: not static, as lastHWRamBankCol */
 
 static u8 FASTCALL LowWramMemoryReadByte(SH2_struct *context, UNUSED u8* memory, u32 addr)
 {

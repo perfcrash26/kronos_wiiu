@@ -232,6 +232,7 @@ void YabauseChangeTiming(int freqtype) {
 extern int tweak_backup_file_size;
 extern YabSem * g_scsp_ready;
 extern YabSem * g_cpu_ready;
+extern u32 lastHWRamBankCol, lastLWRamBankCol;   /* Wii U port: memory.c */
 
 static void sh2ExecuteSync( SH2_struct* sh, int req ) {
    int unbiasedReq = req + sh->cdiff;
@@ -251,6 +252,11 @@ int YabauseSh2Init(yabauseinit_struct *init)
    yabsys.vsyncon = init->vsyncon;
    yabsys.wireframe_mode = init->wireframe_mode;
    yabsys.isRotated = 0;
+   /* Wii U port: the open row of each work RAM (memory.c) decides the row-change cycles of the first accesses;
+      left over from the game before, the next game's timing differs from a fresh start */
+   lastHWRamBankCol = 0;
+   lastLWRamBankCol = 0;
+   yabsys.frame_count = 0;   /* drives the SMPC clock: basetime + frames */
    nextFrameTime = 0;
 
    // Initialize both cpu's
@@ -363,6 +369,11 @@ TRACE_EMULATOR("YabauseInit");
    yabsys.wireframe_mode = init->wireframe_mode;
    yabsys.skipframe = init->skipframe;
    yabsys.isRotated = 0;
+   /* Wii U port: the open row of each work RAM (memory.c) decides the row-change cycles of the first accesses;
+      left over from the game before, the next game's timing differs from a fresh start */
+   lastHWRamBankCol = 0;
+   lastLWRamBankCol = 0;
+   yabsys.frame_count = 0;   /* drives the SMPC clock: basetime + frames */
    nextFrameTime = 0;
 
    // Initialize both cpu's
