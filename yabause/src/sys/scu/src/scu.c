@@ -870,7 +870,12 @@ void ScuSetAddValue(scudmainfo_struct * dmainfo) {
 
 }
 
+static void SucDmaExecGeneric(scudmainfo_struct * dma, int * time );
 void SucDmaExec(scudmainfo_struct * dma, int * time ) {
+  KR_SCU_DMA_EXEC(SucDmaExecGeneric, dma, time);   /* Wii U port: the fast path first (wiiu/core/scu_dma.c) */
+}
+
+static void SucDmaExecGeneric(scudmainfo_struct * dma, int * time ) {
   //LOG("DoDMA src=%08X,dst=%08X,size=%d, ra:%d/wa:%d flame=%d:%d\n",
   //  dma->ReadAddress, dma->WriteAddress, dma->TransferNumber, dma->ReadAdd, dma->WriteAdd, yabsys.frame_count, yabsys.LineCount);
   u32 cycle = 0;
@@ -1152,6 +1157,11 @@ static void setupVdp1Concurrency(scudmainfo_struct * dma) {
 }
 
 static void ScuDmaProc(scudmainfo_struct * dma, int time) {
+#ifdef KRONOS_NULLVID
+  /* Wii U port: an idle channel whose bus flags are already clear: the three calls change nothing */
+  if (kr_dma_fast && dma->TransferNumber <= 0 && !((accessCPUBus | accessVdp1Ram) & (1 << dma->id)))
+    return;
+#endif
   ScuDmaCheck(dma, time);
   setupBusConcurrency(dma);
   setupVdp1Concurrency(dma);
@@ -1175,6 +1185,23 @@ static void ScuDspExec(u32 timing) {
       while (dsp_counter > 0) {
          u32 instruction;
 
+#ifdef KRONOS_NULLVID   /* Wii U port: skip whole turns of the idle loop  X: NOP  X+1: JMP X  X+2: NOP.
+            One turn leaves the DSP as it was except ALU = AC; a taken jump holds the clock, so a turn costs 2 counts
+            and completes only with 3 or more left. MSHvSF runs it for 98 % of its DSP steps. */
+         if (kr_scu_idle && dsp_counter >= 3 && ScuDsp->jmpaddr == 0xFFFFFFFF && ScuDsp->PC <= 0xFD &&
+             ScuDsp->ProgControlPort.part.T0 == 0 && ScuBP->numcodebreakpoints == 0 &&
+             ScuDsp->ProgramRam[ScuDsp->PC] == 0 &&
+             ScuDsp->ProgramRam[ScuDsp->PC + 1] == (0xD0000000u | ScuDsp->PC) &&
+             ScuDsp->ProgramRam[ScuDsp->PC + 2] == 0) {
+            s32 turns = (dsp_counter - 1) / 2;
+            ScuDsp->ALU.all = ScuDsp->AC.all;
+            ScuDsp->delayed = 1;
+            incFlg[0] = incFlg[1] = incFlg[2] = incFlg[3] = 0;
+            dsp_counter -= 2 * turns;
+            if (krl_on | krprof_on)
+               KRL_TALLY(KRL_C_DSP_IDLE_TURNS, (u32)turns);
+         }
+#endif
          // Make sure it isn't one of our breakpoints
          for (int i=0; i < ScuBP->numcodebreakpoints; i++) {
             if ((ScuDsp->PC == ScuBP->codebreakpoint[i].addr) && ScuBP->inbreakpoint == 0) {

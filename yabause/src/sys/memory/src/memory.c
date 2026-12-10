@@ -461,6 +461,12 @@ static void FASTCALL LowWramMemoryWriteLong(SH2_struct *context, UNUSED u8* memo
    T2WriteLong(memory, addr & 0xFFFFF, val);
 }
 
+/* Wii U port: see wiiu/include/krhooks.h (the SCU DMA fast path) */
+const dma_wram_handlers DMAWramHandlers = {
+  { HighWramMemoryReadWord, LowWramMemoryReadWord }, { HighWramMemoryReadLong, LowWramMemoryReadLong },
+  { HighWramMemoryWriteWord, LowWramMemoryWriteWord }, { HighWramMemoryWriteLong, LowWramMemoryWriteLong }
+};
+
 //////////////////////////////////////////////////////////////////////////////
 
 static u8 FASTCALL BiosRomMemoryReadByte(SH2_struct *context, UNUSED u8* memory,  u32 addr)
