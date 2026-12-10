@@ -700,6 +700,12 @@ void MappedMemoryInit()
                                 &Cs2WriteWord,
                                 &Cs2WriteLong,
                                 &VoidMem); //A voir ici
+#ifdef KRONOS_NULLVID   /* Wii U port: core 1's way in syncs with the sound frame (wiiu/core/scsp_map.c) */
+   FillMemoryArea(0x5A0, 0x5AF, &SoundRamReadByteMap, &SoundRamReadWordMap, &SoundRamReadLongMap,
+                                &SoundRamWriteByteMap, &SoundRamWriteWordMap, &SoundRamWriteLongMap, &SoundRam);
+   FillMemoryArea(0x5B0, 0x5BF, &scsp_r_b_map, &scsp_r_w_map, &scsp_r_d_map,
+                                &scsp_w_b_map, &scsp_w_w_map, &scsp_w_d_map, &VoidMem);
+#else
    FillMemoryArea(0x5A0, 0x5AF, &SoundRamReadByte,
                                 &SoundRamReadWord,
                                 &SoundRamReadLong,
@@ -714,6 +720,7 @@ void MappedMemoryInit()
                                 &scsp_w_w,
                                 &scsp_w_d,
                                 &VoidMem);
+#endif
    FillMemoryArea(0x5C0, 0x5C7, &Vdp1RamReadByte,
                                 &Vdp1RamReadWord,
                                 &Vdp1RamReadLong,

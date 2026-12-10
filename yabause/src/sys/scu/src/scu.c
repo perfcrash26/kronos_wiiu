@@ -107,6 +107,7 @@ void ScuDeInit(void) {
 //////////////////////////////////////////////////////////////////////////////
 
 void ScuReset(u8 powering_up) {
+   KR_SCSP_SYNC();   /* Wii U port: sound frame */
    if (ScuRegs == NULL) return;
 
    ScuRegs->IMS = 0xBFFF;
@@ -2539,6 +2540,7 @@ u8 FASTCALL ScuReadByte(SH2_struct *sh, u8* mem, u32 addr) {
 
    switch(addr) {
       case 0xA7:
+         KR_SCSP_SYNC();   /* Wii U port: sound frame, a deferred sound request is seen */
          return (ScuRegs->IST & 0xFF);
       default:
          LOG("Unhandled SCU Register byte read %08X\n", addr);
@@ -2595,6 +2597,7 @@ u32 FASTCALL ScuReadLong(SH2_struct *sh, u8* mem, u32 addr) {
          else
             return 0;
       case 0xA4:
+         KR_SCSP_SYNC();   /* Wii U port: sound frame, a deferred sound request is seen */
          return ScuRegs->IST;
       case 0xA8:
          return ScuRegs->AIACK;
@@ -2688,6 +2691,8 @@ void FASTCALL ScuWriteByte(SH2_struct *sh, u8* mem, u32 addr, u8 val) {
    addr &= 0xFF;
    switch(addr) {
       case 0xA7:
+         if (!(val & 0x40))
+            KR_SCSP_SYNC();   /* Wii U port: sound frame, a deferred sound request is seen */
          ScuRegs->IST &= val; // double check this
          ScuRegs->ITEdge &= val;
          needEvaluate = 1;
@@ -2724,6 +2729,8 @@ void FASTCALL ScuWriteLong(SH2_struct *sh, u8* mem, u32 addr, u32 val) {
          ScuRegs->D0AD = val;
          break;
       case 0x10:
+      if ((val & 0x100) && (ScuRegs->D0MD & 7) == 5)   /* Wii U port: sound frame, DMA on SOUND_REQ */
+            KR_SCSP_SYNC();   /* Wii U port: sound frame, a deferred sound request is seen */
       if ((val & 0x1) && ((ScuRegs->D0MD&0x7)==0x7) )
          {
             if (ScuRegs->dma0.TransferNumber != 0) {
@@ -2742,6 +2749,8 @@ void FASTCALL ScuWriteLong(SH2_struct *sh, u8* mem, u32 addr, u32 val) {
          ScuRegs->D0EN = val;
          break;
       case 0x14:
+         if ((ScuRegs->D0EN & 0x100) && (val & 7) == 5)   /* Wii U port: sound frame, DMA on SOUND_REQ */
+            KR_SCSP_SYNC();   /* Wii U port: sound frame, a deferred sound request is seen */
          ScuRegs->D0MD = val;
          break;
       case 0x20:
@@ -2757,6 +2766,8 @@ void FASTCALL ScuWriteLong(SH2_struct *sh, u8* mem, u32 addr, u32 val) {
          ScuRegs->D1AD = val;
          break;
       case 0x30:
+      if ((val & 0x100) && (ScuRegs->D1MD & 7) == 5)   /* Wii U port: sound frame, DMA on SOUND_REQ */
+            KR_SCSP_SYNC();   /* Wii U port: sound frame, a deferred sound request is seen */
       if ((val & 0x1) && ((ScuRegs->D1MD&0x07) == 0x7))
          {
             if (ScuRegs->dma1.TransferNumber != 0) {
@@ -2776,6 +2787,8 @@ void FASTCALL ScuWriteLong(SH2_struct *sh, u8* mem, u32 addr, u32 val) {
          ScuRegs->D1EN = val;
          break;
       case 0x34:
+         if ((ScuRegs->D1EN & 0x100) && (val & 7) == 5)   /* Wii U port: sound frame, DMA on SOUND_REQ */
+            KR_SCSP_SYNC();   /* Wii U port: sound frame, a deferred sound request is seen */
          ScuRegs->D1MD = val;
          break;
       case 0x40:
@@ -2791,6 +2804,8 @@ void FASTCALL ScuWriteLong(SH2_struct *sh, u8* mem, u32 addr, u32 val) {
          ScuRegs->D2AD = val;
          break;
       case 0x50:
+      if ((val & 0x100) && (ScuRegs->D2MD & 7) == 5)   /* Wii U port: sound frame, DMA on SOUND_REQ */
+            KR_SCSP_SYNC();   /* Wii U port: sound frame, a deferred sound request is seen */
       if ((val & 0x1) && ((ScuRegs->D2MD & 0x7) == 0x7))
          {
 
@@ -2811,6 +2826,8 @@ void FASTCALL ScuWriteLong(SH2_struct *sh, u8* mem, u32 addr, u32 val) {
          ScuRegs->D2EN = val;
          break;
       case 0x54:
+         if ((ScuRegs->D2EN & 0x100) && (val & 7) == 5)   /* Wii U port: sound frame, DMA on SOUND_REQ */
+            KR_SCSP_SYNC();   /* Wii U port: sound frame, a deferred sound request is seen */
          ScuRegs->D2MD = val;
          break;
       case 0x60:
@@ -2871,6 +2888,8 @@ void FASTCALL ScuWriteLong(SH2_struct *sh, u8* mem, u32 addr, u32 val) {
          ScuRegs->T1MD = val;
          break;
       case 0xA0:
+         if (!(val & 0x40))   /* Wii U port: sound frame, unmasks SOUND_REQ */
+            KR_SCSP_SYNC();   /* Wii U port: sound frame, a deferred sound request is seen */
          //remove Interrupt which were not maked but masked now
          if (needEvaluate != 0) {
            ScuTestAllInterrupt();
@@ -2879,6 +2898,8 @@ void FASTCALL ScuWriteLong(SH2_struct *sh, u8* mem, u32 addr, u32 val) {
          needEvaluate = 1;
          break;
       case 0xA4:
+         if (!(val & 0x40))   /* Wii U port: sound frame, clears SOUND_REQ */
+            KR_SCSP_SYNC();   /* Wii U port: sound frame, a deferred sound request is seen */
          //remove Interrupt which occured and for which status has been cleared
          if (needEvaluate != 0) {
            ScuTestAllInterrupt();
@@ -3096,6 +3117,23 @@ void ScuSendSoundRequest(void) {
    SetInterrupt(SOUND_REQ);
    ScuChekIntrruptDMA(5);
 }
+
+#ifdef KRONOS_NULLVID
+/* Wii U port: the sound frame beside the emulation frame (scsp.c ScspFrameStart). Whether the frame's sound
+   requests may reach the SCU later in the frame, at core 1's sync, with the same effect: SOUND_REQ masked (a
+   request then only sets its IST and ITEdge bits), not the interrupt the SH-2 is being offered, and no DMA started
+   by it. Until the sync, the reads of IST, the writes that clear its IST bit or unmask it,
+   and the DMA set-ups started by it are sync points (KR_SCSP_SYNC), which keeps that true. */
+int ScuSoundReqDeferrable(void)
+{
+   if (!(ScuRegs->IMS & ScuInterrupt[SOUND_REQ].mask) || currentInterrupt == SOUND_REQ)
+      return 0;
+   if (((ScuRegs->D0EN & 0x100) && (ScuRegs->D0MD & 7) == 5) || ((ScuRegs->D1EN & 0x100) && (ScuRegs->D1MD & 7) == 5) ||
+       ((ScuRegs->D2EN & 0x100) && (ScuRegs->D2MD & 7) == 5))
+      return 0;
+   return 1;
+}
+#endif
 
 //////////////////////////////////////////////////////////////////////////////
 

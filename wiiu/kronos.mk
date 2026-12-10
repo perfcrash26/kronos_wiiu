@@ -32,8 +32,8 @@ INCLUDE_DIRS += $(WIIU_DIR)/measure
 ifeq ($(KR_MEASURE),1)
 	SOURCES_C += $(WIIU_DIR)/measure/krledger.c $(WIIU_DIR)/measure/krprobe.c $(WIIU_DIR)/measure/krprof.c
 endif
-# the port's additions to the core (wiiu/include/krhooks.h): SCU DMA fast path
-SOURCES_C += $(WIIU_DIR)/core/scu_dma.c
+# the port's additions to the core (wiiu/include/krhooks.h): SCU DMA fast path, sound-map entries
+SOURCES_C += $(WIIU_DIR)/core/scu_dma.c $(WIIU_DIR)/core/scsp_map.c
 SOURCES_C += $(WIIU_DIR)/video/vid_null.c
 
 # the SH-2 block cache core (id 10, option kronos_sh2core=10; 11 tests its stop path) next to Kronos's interpreter (8, the default)

@@ -4799,12 +4799,30 @@ c68k_interrupt_handler (u32 level)
   M68K->SetIRQ ((s32)level);
 }
 
+#ifdef KRONOS_NULLVID   /* Wii U port: the sound frame beside the emulation frame (see ScspFrameStart) */
+static int ovl_sndreq;		/* SOUND_REQs the overlapped sound frame raised; core 1 sends them at the sync */
+static u32 ovl_samples, ovl_samples_pred;	/* samples the sound frame ran (sound thread) / will run */
+static int ovl_thr_carry;	/* the sound thread's position in its frame after its last frame (0: aligned) */
+static int ovl_cdda_ok;		/* the CDDA level after the sound frame is known: sectors are staged, else they sync */
+static u32 ovl_cdda_pred;	/* cdda_out_left after the sound frame */
+static u32 ovl_cdda_left;	/* the CD block's view: that level plus the staged sectors */
+#define OVL_STAGE_N 16
+static int ovl_stage_n;
+static u8 ovl_stage[OVL_STAGE_N][2352];
+#endif
+
 //////////////////////////////////////////////////////////////////////////////
 
 static void
 scu_interrupt_handler (void)
 {
   // send interrupt to scu
+#ifdef KRONOS_NULLVID   /* Wii U port: sound frame, from an overlapped sound frame the SCU gets it at core 1's sync */
+  if (kr_scsp_ovl) {
+    ovl_sndreq++;
+    return;
+  }
+#endif
   ScuSendSoundRequest ();
 }
 
@@ -5095,6 +5113,7 @@ ScspDeInit (void)
 void
 M68KStart (void)
 {
+  KR_SCSP_SYNC();   /* Wii U port: sound frame, after the frame's sound work */
   if (IsM68KRunning == 0) {
     M68K->Reset ();
     //ScspReset();
@@ -5108,6 +5127,7 @@ M68KStart (void)
 void
 M68KStop (void)
 {
+  KR_SCSP_SYNC();   /* Wii U port: sound frame, after the frame's sound work */
   if (IsM68KRunning == 1) {
     M68K->Reset();
     //ScspReset();
@@ -5122,12 +5142,14 @@ static u64 m68k_counter_done = 0;
 
 
 void ScspHalt(void) {
+  KR_SCSP_SYNC();   /* Wii U port: sound frame, after the frame's sound work */
   ScspLockThread();
 }
 
 void
 ScspReset (void)
 {
+  KR_SCSP_SYNC();   /* Wii U port: sound frame, after the frame's sound work */
   scsp_reset();
   ScspUnLockThread();
 }
@@ -5137,6 +5159,7 @@ ScspReset (void)
 int
 ScspChangeVideoFormat (int type)
 {
+  KR_SCSP_SYNC();   /* Wii U port: sound frame, after the frame's sound work */
   fps = type ? 50.0 : 60.0;
   scspsoundlen = 44100 / (type ? 50 : 60);
   scsplines = type ? 313 : 263;
@@ -5173,6 +5196,9 @@ void MM68KExec(s32 cycles)
 
 void new_scsp_run_sample()
 {
+#ifdef KRONOS_NULLVID
+   ovl_samples++;   /* Wii U port: sound frame */
+#endif
    s32 temp = cdda_next_in - cdda_out_left;
    s32 outpos = (temp < 0) ? temp + sizeof(cddabuf.data) : temp;
    u8 *buf = &cddabuf.data[outpos];
@@ -5285,24 +5311,9 @@ ScspConvert32uto16s (s32 *srcL, s32 *srcR, s16 *dst, u32 len)
 
 //////////////////////////////////////////////////////////////////////////////
 
-void
-ScspReceiveCDDA (const u8 *sector)
+static void
+cdda_put (const u8 *sector)   /* Wii U port: the sector into the buffer (the sound frame's sync also empties its stage here) */
 {
-   // If buffer is half empty or less, boost timing for a bit until we've buffered a few sectors
-   if (cdda_out_left < (sizeof(cddabuf.data) / 2))
-   {
-      Cs2Area->isaudio = 0;
-      Cs2SetTiming(1);
-		Cs2Area->isaudio = 1;
-   }
-	else if (cdda_out_left > (sizeof(cddabuf.data) * 3 / 4 ))
-		Cs2SetTiming(0);
-   else
-   {
-      Cs2Area->isaudio = 1;
-      Cs2SetTiming(1);
-   }
-
   memcpy(cddabuf.data+cdda_next_in, sector, 2352);
   if (sizeof(cddabuf.data)-cdda_next_in <= 2352)
      cdda_next_in = 0;
@@ -5316,6 +5327,55 @@ ScspReceiveCDDA (const u8 *sector)
       SCSPLOG ("WARNING: CDDA buffer overrun\n");
       cdda_out_left = sizeof(cddabuf.data);
     }
+}
+
+void
+ScspReceiveCDDA (const u8 *sector)
+{
+   u32 left = cdda_out_left;   /* Wii U port: the level the CD block's timing reads */
+#ifdef KRONOS_NULLVID   /* Wii U port: sound frame. In an overlapped frame the sound frame may still be reading the
+     buffer: the sector waits in a stage until the sync, and the CD block sees the level after the sound frame */
+   int stage = 0;
+   if (kr_scsp_ovl) {
+      if (ovl_cdda_ok && ovl_stage_n < OVL_STAGE_N) {
+         stage = 1;
+         left = ovl_cdda_left;
+      } else {
+         ScspSyncFrameSlow(0);
+         left = cdda_out_left;
+      }
+   }
+#endif
+   // If buffer is half empty or less, boost timing for a bit until we've buffered a few sectors
+   if (left < (sizeof(cddabuf.data) / 2))
+   {
+      Cs2Area->isaudio = 0;
+      Cs2SetTiming(1);
+		Cs2Area->isaudio = 1;
+   }
+	else if (left > (sizeof(cddabuf.data) * 3 / 4 ))
+		Cs2SetTiming(0);
+   else
+   {
+      Cs2Area->isaudio = 1;
+      Cs2SetTiming(1);
+   }
+
+#ifdef KRONOS_NULLVID   /* Wii U port: ledger, CD audio handed to the SCSP */
+  if (krl_on)
+    KRL_TALLY(KRL_C_CDDA_BYTES, 2352);
+  if (stage) {
+    memcpy(ovl_stage[ovl_stage_n++], sector, 2352);
+    left += 2352;
+    if (left > sizeof(cddabuf.data))
+      left = sizeof(cddabuf.data);
+    ovl_cdda_left = left;
+    if (krl_on)
+      KRL_TALLY(KRL_C_CDDA_STAGED, 1);
+    return;
+  }
+#endif
+  cdda_put(sector);
 }
 
 
@@ -5397,6 +5457,9 @@ void* ScspAsynMainCpu( void * p ){
       if (frame >= framecnt)
       {
         frame = frame - framecnt;
+#ifdef KRONOS_NULLVID
+        ovl_thr_carry = frame;   /* Wii U port: sound frame */
+#endif
         ScspInternalVars->scsptiming2 = 0;
         ScspInternalVars->scsptiming1 = scsplines;
         ScspExecAsync();
@@ -5429,6 +5492,72 @@ void ScspAddCycles(u64 cycles)
     YabThreadUnLock(g_scsp_set_cyc_mtx);
     if (was_empty) YabSemPost(g_scsp_cyc_sem);   /* Wii U port: one post per empty-to-full change */
 }
+
+#ifdef KRONOS_NULLVID
+/* Wii U port: sound frame, sync at the first access. Core 1 hands the sound thread its frame and emulates its own frame
+   at once; it waits for the sound frame (ScspSyncFrameSlow) only where it would observe it: its first access to
+   sound RAM or the SCSP registers (the memory map's entries below: SH-2s, their DMA, SCU DMA, cheats), the calls
+   into the sound side (M68KStart / M68KStop, ScspHalt, ScspReset, ScspChangeVideoFormat, save states), the SCU's
+   sound request bit (scu.c), a CD sector it cannot stage, and the frame's end. So everything core 1 does to or
+   sees of the sound side still comes after the frame's sound work, as with the wait at the frame start.
+   What the sound frame hands core 1 is held until the sync: its SOUND_REQs go to the SCU then, allowed only when
+   ScuSoundReqDeferrable (masked, so it only sets IST; no DMA started by it); core 1's CD sectors go to a stage
+   that the sync empties into the buffer, and the CD block's timing sees the level it would see after the sound
+   frame (each of the frame's samples takes 4 bytes while any are left; checked at the sync, kr_scsp_miss).
+   Returns 0 when the frame must wait at its start, as before. */
+int ScspFrameStart(unsigned long long cycles)
+{
+   int framecnt = (44100 * 256) / fps;   /* as ScspAsynMainCpu */
+
+   if (!kr_scsp_sync || !ScuSoundReqDeferrable())
+      return 0;
+   ovl_sndreq = 0;
+   ovl_stage_n = 0;
+   ovl_samples = 0;
+   ovl_cdda_ok = 0;
+   if (cycles == (u64)framecnt && framecnt % 256 == 0 && ovl_thr_carry == 0 &&
+       new_scsp_cycles >= 0 && new_scsp_cycles < 512) {   /* then one sample per 256 cycles */
+      u32 left = cdda_out_left, n;
+      ovl_samples_pred = framecnt / 256;
+      if ((s32)left > 0) {   /* new_scsp_run_sample: 4 bytes per sample while (s32)cdda_out_left > 0 */
+         n = (left + 3) / 4;
+         if (n > ovl_samples_pred)
+            n = ovl_samples_pred;
+         left -= 4 * n;
+      }
+      ovl_cdda_pred = ovl_cdda_left = left;
+      ovl_cdda_ok = 1;
+   }
+   kr_scsp_ovl = 1;
+   if (krl_on)
+      KRL_TALLY(KRL_C_OVL_FRAMES, 1);
+   ScspAddCycles(cycles);
+   return 1;
+}
+
+void ScspSyncFrameSlow(int at_end)   /* core 1: wait for the overlapped sound frame, then take what it handed over */
+{
+   uint64_t t0 = krl_on ? krl_now() : 0;
+   int i;
+
+   YabSemWait(g_scsp_ready);
+   YabSemPost(g_cpu_ready);
+   if (krl_on) {
+      krl_acc[KRL_SCSP_WAIT] += krl_now() - t0;
+      if (!at_end)
+         KRL_TALLY(KRL_C_OVL_MIDSYNC, 1);
+   }
+   kr_scsp_ovl = 0;
+   for (; ovl_sndreq > 0; ovl_sndreq--)
+      ScuSendSoundRequest();
+   if (ovl_cdda_ok && (cdda_out_left != ovl_cdda_pred || ovl_samples != ovl_samples_pred))
+      kr_scsp_miss++;   /* the CD block's level was not the real one: not exact (the bench reports it) */
+   for (i = 0; i < ovl_stage_n; i++)
+      cdda_put(ovl_stage[i]);
+   ovl_stage_n = 0;
+}
+
+#endif
 
 void ScspExecAsync() {
   u32 audiosize;
@@ -5698,6 +5827,7 @@ M68KClearCodeBreakpoints ()
 
 int SoundSaveState(void ** stream)
 {
+  KR_SCSP_SYNC();   /* Wii U port: sound frame, after the frame's sound work */
   int i;
 #ifndef IMPROVED_SAVESTATES
   u32 temp;
@@ -6013,6 +6143,7 @@ int SoundSaveState(void ** stream)
 
 int SoundLoadState (const void * stream, int version, int size)
 {
+  KR_SCSP_SYNC();   /* Wii U port: sound frame, after the frame's sound work */
   int i, i2;
   u32 temp;
   u8 nextphase;

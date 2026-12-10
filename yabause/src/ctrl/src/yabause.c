@@ -893,8 +893,11 @@ static int YabauseEmulateBody(void) {
    yabsys.LineCount = 0;
    yabsys.DecilineCount = 0;
 
+   if (!KR_SCSP_FRAME_START((u64)(44100 * 256) / frames))   /* Wii U port: the sound frame may run beside this one */
+   {
    ScspAddCycles((u64)(44100 * 256) / frames);
    KRL_TIME(KRL_SCSP_WAIT, SyncCPUtoSCSP());   /* Wii U port: ledger sites in this loop */
+   }
    krl_frame_begin();
 
    while (yabsys.LineCount < yabsys.MaxLineCount)
@@ -1002,6 +1005,7 @@ static int YabauseEmulateBody(void) {
       PROFILE_STOP("Total Emulation");
    }
 
+   KR_SCSP_FRAME_END();   /* Wii U port: the frame's sound work is done before anything outside the frame */
    KRL_PHASE(KRL_EMU_TOTAL);
    krl_frame_end();   /* Wii U port: ledger */
    syncVideoMode();
