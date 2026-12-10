@@ -5993,11 +5993,13 @@ int SoundLoadState (const void * stream, int version, int size)
   u8 newM68state;
   // Read 68k registers first
   MemStateRead((void *)&newM68state, 1, 1, stream);
-  MemStateRead((void *)&savedcycles, sizeof(s32), 1, stream);
+  s32 newsavedcycles;   /* Wii U port: M68KStart() zeroes savedcycles, so it is set after the start */
+  MemStateRead((void *)&newsavedcycles, sizeof(s32), 1, stream);
 if (IsM68KRunning != newM68state) {
   if (newM68state) M68KStart();
   else M68KStop();
 }
+  savedcycles = newsavedcycles;
 #ifdef IMPROVED_SAVESTATES
   if (version >= 4){
     M68K->LoadState(stream);
