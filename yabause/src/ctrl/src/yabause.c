@@ -249,6 +249,14 @@ static void sh2ExecuteSync( SH2_struct* sh, int req ) {
    }
 }
 
+#ifdef KRONOS_SCHED
+/* Wii U port: what the span scheduler (wiiu/sched/krsched.h) needs of the deciline loop */
+static const krsched_frame kr_frame = {
+   cycles, DECILINE_STEP, MIN_STEP_RUN, HBLANKOUT_STEP, HBLANKIN_IT_STEP, HBLANKIN_STEP, VBLANKIN_IT_STEP,
+   VBLANKIN_STEP, VBLANKOUT_IT_STEP, VBLANKOUT_STEP, sh2ExecuteSync
+};
+#endif
+
 int YabauseSh2Init(yabauseinit_struct *init)
 {
    // Need to set this first, so init routines see it
@@ -955,6 +963,14 @@ static int YabauseEmulateBody(void) {
     THREAD_LOG("Unlock MSH2\n");
     KRL_CPUS_BEGIN();   /* Wii U port: ledger */
 
+#ifdef KRONOS_SCHED   /* Wii U port: the span scheduler (wiiu/sched/krsched.h) */
+    if (kr_sched) {
+      KRL_PHASE(KRL_EMU_TOTAL);
+      krsched_span(&kr_frame);
+      PROFILE_STOP("Total Emulation");
+      continue;
+    }
+#endif
     int nb_cycles = cycles[yabsys.DecilineCount][0][!yabsys.IsPal];
     while (nb_cycles > 0) {
       int cycles_to_run = (nb_cycles >= MIN_STEP_RUN)?MIN_STEP_RUN:nb_cycles;

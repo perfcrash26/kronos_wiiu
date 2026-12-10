@@ -46,6 +46,10 @@ FLAGS += -DKRONOS_SH2PPC
 SOURCES_C += $(SH2PPC_DIR)/krppc.c $(SH2PPC_DIR)/krppc_mem.c $(SH2PPC_DIR)/krppc_ops.c $(SH2PPC_DIR)/krppc_branch.c
 SOURCES_C += $(SH2PPC_DIR)/krppc_host_wiiu.c $(SH2PPC_DIR)/krppc_host_sim.c $(SH2PPC_DIR)/krppc_selftest.c
 SOURCES_C += $(SH2PPC_DIR)/krppc_kind.c $(SH2PPC_DIR)/krppc_sim.c
+# the span scheduler (wiiu/sched, kr_sched 1 and 2; any SH-2 core): the two SH-2s run in quanta, not in lockstep
+FLAGS += -DKRONOS_SCHED
+INCLUDE_DIRS += $(WIIU_DIR)/sched
+SOURCES_C += $(WIIU_DIR)/sched/krsched.c
 
 # KRPPC_LAYOUT_STRESS=1: a test build with the recompiler's entry-stub table placed across a 16-bit split boundary
 ifeq ($(KRPPC_LAYOUT_STRESS),1)

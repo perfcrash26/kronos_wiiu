@@ -992,7 +992,22 @@ void FASTCALL DMAMappedMemoryWriteByte(u32 addr, u8 val)
     WriteByteList[(addr >> 16) & 0xFFF](NULL, *(MemoryBuffer[(addr >> 16) & 0xFFF]), addr, val);
 }
 
+/* Wii U port (span scheduler, krsched.h): kr_before_write (store log), the write, then kr_after_write (cuts) */
+static void SH2MappedMemoryWriteByteBody(SH2_struct *context, u32 addr, u8 val);
 void FASTCALL SH2MappedMemoryWriteByte(SH2_struct *context, u32 addr, u8 val)
+{
+#ifdef KRONOS_SCHED
+   if (UNLIKELY(kr_sched == 2) && context) {
+      const int logged = kr_before_write(context, addr, 1);   /* a store the slave sees at its time */
+      SH2MappedMemoryWriteByteBody(context, addr, val);
+      kr_after_write(context, addr, logged);
+      return;
+   }
+#endif
+   SH2MappedMemoryWriteByteBody(context, addr, val);
+}
+
+static void SH2MappedMemoryWriteByteBody(SH2_struct *context, u32 addr, u8 val)
 {
   if (UNLIKELY(krp_on)) krp_mem(context, addr, 1, 1);   /* Wii U port: event counters */
    int id = addr >> 29;
@@ -1063,7 +1078,22 @@ void FASTCALL DMAMappedMemoryWriteWord(u32 addr, u16 val)
   WriteWordList[(addr >> 16) & 0xFFF](NULL, *(MemoryBuffer[(addr >> 16) & 0xFFF]), addr, val);
 }
 
+/* Wii U port (span scheduler, krsched.h): kr_before_write (store log), the write, then kr_after_write (cuts) */
+static void SH2MappedMemoryWriteWordBody(SH2_struct *context, u32 addr, u16 val);
 void FASTCALL SH2MappedMemoryWriteWord(SH2_struct *context, u32 addr, u16 val)
+{
+#ifdef KRONOS_SCHED
+   if (UNLIKELY(kr_sched == 2) && context) {
+      const int logged = kr_before_write(context, addr, 2);   /* a store the slave sees at its time */
+      SH2MappedMemoryWriteWordBody(context, addr, val);
+      kr_after_write(context, addr, logged);
+      return;
+   }
+#endif
+   SH2MappedMemoryWriteWordBody(context, addr, val);
+}
+
+static void SH2MappedMemoryWriteWordBody(SH2_struct *context, u32 addr, u16 val)
 {
   if (UNLIKELY(krp_on)) krp_mem(context, addr, 2, 1);   /* Wii U port: event counters */
    int id = addr >> 29;
@@ -1136,7 +1166,22 @@ void FASTCALL DMAMappedMemoryWriteLong(u32 addr, u32 val)
   WriteLongList[(addr >> 16) & 0xFFF](NULL, *(MemoryBuffer[(addr >> 16) & 0xFFF]), addr, val);
 }
 
+/* Wii U port (span scheduler, krsched.h): kr_before_write (store log), the write, then kr_after_write (cuts) */
+static void SH2MappedMemoryWriteLongBody(SH2_struct *context, u32 addr, u32 val);
 void FASTCALL SH2MappedMemoryWriteLong(SH2_struct *context, u32 addr, u32 val)
+{
+#ifdef KRONOS_SCHED
+   if (UNLIKELY(kr_sched == 2) && context) {
+      const int logged = kr_before_write(context, addr, 4);   /* a store the slave sees at its time */
+      SH2MappedMemoryWriteLongBody(context, addr, val);
+      kr_after_write(context, addr, logged);
+      return;
+   }
+#endif
+   SH2MappedMemoryWriteLongBody(context, addr, val);
+}
+
+static void SH2MappedMemoryWriteLongBody(SH2_struct *context, u32 addr, u32 val)
 {
   if (UNLIKELY(krp_on)) krp_mem(context, addr, 4, 1);   /* Wii U port: event counters */
    int id = addr >> 29;

@@ -2458,6 +2458,16 @@ void FASTCALL MSH2InputCaptureWriteWord(SH2_struct *context, UNUSED u8* memory, 
 
 void FASTCALL SSH2InputCaptureWriteWord(SH2_struct *context, UNUSED u8* memory, UNUSED u32 addr, UNUSED u16 data)
 {
+#ifdef KRONOS_SCHED
+   /* Wii U port (krsched.h, kr_sched 2): the master's signal to the slave cuts the master's quantum 10 cycles
+      on (the delay below) and waits for the slave to reach this time (krsched.c kr_quantum calls this again then) */
+   if (UNLIKELY(kr_cut_armed) && context == MSH2 && !kr_ic_defer) {
+      kr_ic_defer = 1;
+      kr_ic_at = MSH2->cycles - kr_m_c0;
+      kr_cut(MSH2, KR_CUT_IC, 10);
+      return;
+   }
+#endif
    FRTExec(SSH2);
    // Set Input Capture Flag
    SSH2->onchip.FTCSR |= 0x80;
