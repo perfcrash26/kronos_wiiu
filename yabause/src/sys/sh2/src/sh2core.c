@@ -29,6 +29,7 @@
 #include "yabause.h"
 #include <scu.h>
 #include <error.h>
+#include "../../../../../wiiu/include/krhooks.h"   /* Wii U port */
 
 SH2_struct *SSH2=NULL;
 SH2_struct *MSH2=NULL;
@@ -71,11 +72,13 @@ void SH2IntcSetNmi(SH2_struct *sh)
 }
 
 void SH2EvaluateInterrupt(SH2_struct *sh) {
+  int krp_src = 0;   /* Wii U port: the source, for the event counters */
   if (sh->intPriority != 0) return;
   sh->intVector = 0xFF;
 
   if (sh->intc.nmi != 0) {
     sh->intVector = 0xB;
+    krp_src = 0;   /* KRP_IS_NMI */
     sh->intPriority = 0xF;
     sh->intc.nmi = 0;
   }
@@ -83,6 +86,7 @@ void SH2EvaluateInterrupt(SH2_struct *sh) {
   {
     //interrupt on IRL, determine the priority
     sh->intPriority = sh->intc.irl;
+    krp_src = 1;   /* KRP_IS_IRL */
     if (sh->onchip.ICR & 0x1) {
       sh->intVector = sh->intc.d;
       ScuAcceptInterrupt(sh);
@@ -95,21 +99,25 @@ void SH2EvaluateInterrupt(SH2_struct *sh) {
   else if (((sh->onchip.DVCR & 0x3)==0x3) && (((sh->onchip.IPRA >> 12) & 0xF) > sh->regs.SR.part.I)) //DIVU
   {
     sh->intVector = sh->onchip.VCRDIV & 0x7F;
+    krp_src = 2;   /* KRP_IS_DIVU */
     sh->intPriority = ((sh->onchip.IPRA >> 12) & 0xF);
   }
   else if (((sh->onchip.CHCR0 & 0x6)==0x6) && (((sh->onchip.IPRA & 0xF00) >> 8) > sh->regs.SR.part.I)) //DMAC0
   {
       sh->intVector = sh->onchip.VCRDMA0;
+      krp_src = 3;   /* KRP_IS_DMAC0 */
       sh->intPriority = ((sh->onchip.IPRA & 0xF00) >> 8);
   }
   else if (((sh->onchip.CHCR1 & 0x6)==0x6) && (((sh->onchip.IPRA & 0xF00) >> 8) > sh->regs.SR.part.I)) //DMAC1
   {
       sh->intVector = sh->onchip.VCRDMA1;
+      krp_src = 4;   /* KRP_IS_DMAC1 */
       sh->intPriority = ((sh->onchip.IPRA & 0xF00) >> 8);
   }
   else if ((sh->wdt.isinterval != 0) && ((sh->onchip.WTCSR & 0x80) != 0) && (((sh->onchip.IPRA >> 4) & 0xF) > sh->regs.SR.part.I)) //WDT
   {
     sh->intVector = (sh->onchip.VCRWDT >> 8) & 0x7F;
+    krp_src = 5;   /* KRP_IS_WDT */
     sh->intPriority = ((sh->onchip.IPRA >> 4) & 0xF);
   }
   //BSC not implemented
@@ -117,19 +125,25 @@ void SH2EvaluateInterrupt(SH2_struct *sh) {
   else if (((sh->onchip.TIER & 0x80)!=0) && ((sh->onchip.FTCSR & 0x80)!=0) && (((sh->onchip.IPRB >> 8) & 0xF) > sh->regs.SR.part.I)) //FRT ICI
   {
     sh->intVector = (sh->onchip.VCRC >> 8) & 0x7F;
+    krp_src = 6;   /* KRP_IS_FRT_ICI */
     sh->intPriority = ((sh->onchip.IPRB >> 8) & 0xF);
   }
   else if (((sh->onchip.TIER & 0x8)!=0) && ((sh->onchip.FTCSR & 0x8)!=0) && (((sh->onchip.IPRB >> 8) & 0xF) > sh->regs.SR.part.I)) //FRT OCIA
   {
      sh->intVector = sh->onchip.VCRC & 0x7F;
+     krp_src = 7;   /* KRP_IS_FRT_OCIA */
      sh->intPriority = ((sh->onchip.IPRB >> 8) & 0xF);
   }
   else if (((sh->onchip.TIER & 0x2)!=0) && ((sh->onchip.FTCSR & 0x2)!=0) && (((sh->onchip.IPRB >> 8) & 0xF) > sh->regs.SR.part.I)) //FRT OVI
   {
      sh->intVector = (sh->onchip.VCRD >> 8) & 0x7F;
+     krp_src = 8;   /* KRP_IS_FRT_OVI */
      sh->intPriority = ((sh->onchip.IPRB >> 8) & 0xF);
   }
   if (sh->intPriority != 0x0) {
+    if (UNLIKELY(krp_on))
+      krp_int_raise(sh, krp_src);
+    (void)krp_src;
     // force the next PC to be decodeWithInterrupt so that interrupt is evaluated asap
     if (SH2Core->notifyInterrupt != NULL) SH2Core->notifyInterrupt(sh);
   }
@@ -451,6 +465,19 @@ void FASTCALL SH2TestExec(SH2_struct *context, u32 cycles)
 void FASTCALL SH2Exec(SH2_struct *context, u32 cycles)
 {
    int sh2start = context->cycles;
+#ifdef KRONOS_NULLVID   /* Wii U port: ledger, the CPU core's run and the on-chip work after it (krledger.h) */
+   if (UNLIKELY(krl_samp)) {
+      uint64_t t0 = krl_now(), t1;
+      context->SH2InterruptibleExec(context, cycles);
+      t1 = krl_now();
+      FRTExec(context);
+      WDTExec(context);
+      DMAProc(context, context->cycles-sh2start);
+      krl_acc[KRL_LP_CORE] += (t1 - t0) * 16;
+      krl_acc[KRL_LP_ONCHIP] += (krl_now() - t1) * 16;
+      return;
+   }
+#endif
    context->SH2InterruptibleExec(context, cycles);
    FRTExec(context);
    WDTExec(context);
@@ -749,6 +776,7 @@ void OnchipReset(SH2_struct *context) {
 //////////////////////////////////////////////////////////////////////////////
 
 u8 FASTCALL OnchipReadByte(SH2_struct *context, u32 addr) {
+  KRL_COUNT(KRL_C_ONCHIP_RD, 1);   /* Wii U port: ledger, the on-chip reads */
   switch(addr) {
     case 0x10:
     case 0x11:
@@ -872,6 +900,7 @@ u8 FASTCALL OnchipReadByte(SH2_struct *context, u32 addr) {
 //////////////////////////////////////////////////////////////////////////////
 
 u16 FASTCALL OnchipReadWord(SH2_struct *context, u32 addr) {
+  KRL_COUNT(KRL_C_ONCHIP_RD, 1);   /* Wii U port: ledger, the on-chip reads */
   switch(addr) {
     case 0x10:
     case 0x11:
@@ -938,6 +967,7 @@ u16 FASTCALL OnchipReadWord(SH2_struct *context, u32 addr) {
 //////////////////////////////////////////////////////////////////////////////
 
 u32 FASTCALL OnchipReadLong(SH2_struct *context, u32 addr) {
+  KRL_COUNT(KRL_C_ONCHIP_RD, 1);   /* Wii U port: ledger, the on-chip reads */
   switch(addr) {
     case 0x10:
     case 0x11:
@@ -2408,6 +2438,8 @@ void FASTCALL MSH2InputCaptureWriteWord(SH2_struct *context, UNUSED u8* memory, 
 
    // Copy FRC register to FICR
    MSH2->onchip.FICR = MSH2->onchip.FRC.all;
+   if (UNLIKELY(krp_on))   /* Wii U port: event counters, one CPU signalling the other */
+      krp_ic(context, MSH2);
    //Ensure there is some delay between input capture flag and effective interrupt handling
    //Docs says it takes around 4 instructions to accept an interrupt
    //And some games like Scorcher are using this delay to write some usefull values for the slave
@@ -2427,6 +2459,8 @@ void FASTCALL SSH2InputCaptureWriteWord(SH2_struct *context, UNUSED u8* memory, 
 
    // Copy FRC register to FICR
    SSH2->onchip.FICR = SSH2->onchip.FRC.all;
+   if (UNLIKELY(krp_on))   /* Wii U port: event counters, one CPU signalling the other */
+      krp_ic(context, SSH2);
 
    //Ensure there is some delay between input capture flag and effective interrupt handling
    //Docs says it takes around 4 instructions to accept an interrupt

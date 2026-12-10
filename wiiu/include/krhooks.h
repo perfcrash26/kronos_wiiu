@@ -1,0 +1,150 @@
+/*  Wii U port of Kronos: the port's hooks in the emulator core, in one place.
+
+    Every core file the port changes includes this header. Port builds (wiiu/kronos.mk defines KRONOS_NULLVID, and
+    KRONOS_SH2BLK for the SH-2 block cache, KRONOS_SCHED for the span scheduler) get:
+      - the sound frame beside the emulation frame (KR_SCSP_*, scsp.c) and the switches of the port's exact fast
+        paths (krfast.h: kr_scu_idle, kr_dma_fast, kr_scsp_sync);
+      - the block cache's table hooks (krblk.h) and the span scheduler (krsched.h, KRONOS_SCHED);
+      - with KR_MEASURE=1 (wiiu/kronos.mk) the measurement tools, all off unless a frontend turns them on: the time
+        ledger KRL_* / krl_* (krledger.h), the event counters krp_* (krprobe.h) and the guest profiler krprof_*
+        (krprof.h). With KR_MEASURE=0 (the player's release build) their hooks compile to nothing.
+    Other builds get stand-ins that do nothing, so the core builds and runs as upstream.
+
+    This file is part of the Wii U port of Kronos (GPL-2.0-or-later, as Kronos and Yabause).
+*/
+#ifndef KRHOOKS_H
+#define KRHOOKS_H
+
+#ifdef KRONOS_NULLVID
+#include "scu.h"
+#include "memory.h"
+#include "krfast.h"
+/* the measurement's declarations; with KR_MEASURE=0 krl_on / krp_on / krprof_on are the constant 0 there */
+#include "krledger.h"
+#include "krprobe.h"
+#include "krprof.h"
+
+/* --- what the port adds to the core, in wiiu/core --- */
+/* scu_dma.c: SucDmaExec's copy, the fast path (kr_dma_fast) first, else Kronos's loop (generic) */
+void kr_scu_dma_exec(void (*generic)(scudmainfo_struct *, int *), scudmainfo_struct *dma, int *time);
+#define KR_SCU_DMA_EXEC(generic, dma, time) kr_scu_dma_exec((generic), (dma), (time))
+/* scu_dma.c: units the channel still has to move in its current transfer (0: none), for the span scheduler */
+s32 ScuDmaUnitsLeft(const scudmainfo_struct *dma);
+/* scu.c: may the sound frame's SOUND_REQs reach the SCU later in the frame with the same effect (scsp.c) */
+int ScuSoundReqDeferrable(void);
+/* memory.c: Kronos's own Work RAM handlers, [0] High / [1] Low, and the open row of each RAM (scu_dma.c does what
+   the handlers do inline where the bus lists still hold them; the recompiler keeps the open row too) */
+typedef struct {
+   readwordfunc rw[2];
+   readlongfunc rl[2];
+   writewordfunc ww[2];
+   writelongfunc wl[2];
+} dma_wram_handlers;
+extern const dma_wram_handlers DMAWramHandlers;
+extern u32 lastHWRamBankCol, lastLWRamBankCol;
+/* state_extra.c: the live state that save states leave out (wiiu/common/state_ext.h); the frame count that
+   drives the SMPC clock, which a replayed scene sets after its load */
+void YabauseSetFrameCount(u32 n);
+u32 YabauseStateExtra(void *buf, int save);
+u32 MSH2StateExtra(void *buf, int save);
+u32 SSH2StateExtra(void *buf, int save);
+/* scsp_map.c: the memory map's entries for sound RAM and the SCSP registers: the sound frame is synced first */
+u8 FASTCALL SoundRamReadByteMap(SH2_struct *c, u8 *m, u32 a);
+u16 FASTCALL SoundRamReadWordMap(SH2_struct *c, u8 *m, u32 a);
+u32 FASTCALL SoundRamReadLongMap(SH2_struct *c, u8 *m, u32 a);
+void FASTCALL SoundRamWriteByteMap(SH2_struct *c, u8 *m, u32 a, u8 v);
+void FASTCALL SoundRamWriteWordMap(SH2_struct *c, u8 *m, u32 a, u16 v);
+void FASTCALL SoundRamWriteLongMap(SH2_struct *c, u8 *m, u32 a, u32 v);
+u8 FASTCALL scsp_r_b_map(SH2_struct *c, u8 *m, u32 a);
+u16 FASTCALL scsp_r_w_map(SH2_struct *c, u8 *m, u32 a);
+u32 FASTCALL scsp_r_d_map(SH2_struct *c, u8 *m, u32 a);
+void FASTCALL scsp_w_b_map(SH2_struct *c, u8 *m, u32 a, u8 d);
+void FASTCALL scsp_w_w_map(SH2_struct *c, u8 *m, u32 a, u16 d);
+void FASTCALL scsp_w_d_map(SH2_struct *c, u8 *m, u32 a, u32 d);
+
+/* the sound frame (scsp.c): sync with it before an access to the sound side; may it run beside this frame (1); the
+   frame's end */
+#define KR_SCSP_SYNC() do { if (kr_scsp_ovl) ScspSyncFrameSlow(0); } while (0)
+#define KR_SCSP_FRAME_START(cycles) ScspFrameStart(cycles)
+#define KR_SCSP_FRAME_END() do { if (kr_scsp_ovl) ScspSyncFrameSlow(1); } while (0)
+#else
+#define KR_SCU_DMA_EXEC(generic, dma, time) (generic)((dma), (time))
+#define KR_SCSP_SYNC() ((void)0)
+#define KR_SCSP_FRAME_START(cycles) 0
+#define KR_SCSP_FRAME_END() ((void)0)
+#endif
+
+#if defined(KRONOS_NULLVID) && KR_MEASURE
+/* --- the measurement --- */
+/* the SH-2 that runs now, for the profiler's sampler */
+#define KRL_CPU(sh) (krl_cur_sh2 = (sh))
+/* a counter of the ledger */
+#define KRL_COUNT(c, n) do { if (krl_on) krl_cnt[c] += (n); } while (0)
+/* the deciline loop (yabause.c): its VDP events, then its CPUs */
+#define KRL_DECILINE_BEGIN() do { if (krl_on) krl_deciline_begin(); KRL_PHASE(KRL_VDP_EVENTS); } while (0)
+#define KRL_CPUS_BEGIN() do { if (krl_on) krl_cpus_begin(); } while (0)
+#define KRL_CPUS_END() do { if (krl_on) krl_cpus_end(); } while (0)
+/* one lockstep step of n cycles, run by the measurement (1) or left to the loop (0) */
+#define KRL_LOCKSTEP_STEP(exec, n) ((krl_on | krp_on) && krl_lockstep_step((exec), (n)))
+/* this cycle-loop iteration is timed: its parts add to the ledger (KRL_PART_*: start, part done, restart) */
+#define KRL_SAMPLING() krl_samp
+#define KRL_PART_START(timed) uint64_t krl_part_t = (timed) ? krl_now() : 0
+#define KRL_PART(timed, cat) do { if (timed) { const uint64_t n_ = krl_now(); krl_acc[cat] += (n_ - krl_part_t) * 16; krl_part_t = n_; } } while (0)
+#define KRL_PART_MARK(timed) do { if (timed) krl_part_t = krl_now(); } while (0)
+/* the SCU DSP's run (scu.c ScuExec): timed, and per program for the profiler */
+#define KRL_SCU_DSP(exec, n) do { if (krl_on) krl_cnt[KRL_C_DSP_CALLS]++; \
+   if (UNLIKELY(krprof_on)) krl_scu_dsp_prof((exec), (n)); else KRL_TIME(KRL_SCU_DSP, (exec)(n)); } while (0)
+/* the SCU DSP's program RAM was written (the profiler names programs by their contents) */
+#define KR_DSP_DIRTY() (kr_dsp_pdirty = 1)
+/* an SH-2 access to the sound side (scsp.c; the SCSP's own 68000 / DMA pass no context) */
+#define KRL_SND(ctx) do { if (ctx) krl_snd_access(); } while (0)
+#else
+/* --- no measurement: the hooks do nothing --- */
+#ifndef KRONOS_NULLVID
+#define KRL_TIME(cat, stmt) do { stmt; } while (0)
+#define KRL_PHASE(cat) ((void)0)
+#define krl_on 0
+#define krp_on 0
+#define krprof_on 0
+#define KRL_TALLY(c, n) ((void)0)
+#endif
+#define KRL_CPU(sh) ((void)0)
+#define KRL_COUNT(c, n) ((void)0)
+#define KRL_DECILINE_BEGIN() ((void)0)
+#define KRL_CPUS_BEGIN() ((void)0)
+#define KRL_CPUS_END() ((void)0)
+#define KRL_LOCKSTEP_STEP(exec, n) 0
+#define KRL_SAMPLING() 0
+#define KRL_PART_START(timed) (void)(timed)
+#define KRL_PART(timed, cat) ((void)0)
+#define KRL_PART_MARK(timed) ((void)0)
+#define KRL_SCU_DSP(exec, n) (exec)(n)
+#define KR_DSP_DIRTY() ((void)0)
+#define KRL_SND(ctx) ((void)0)
+#define krl_frame_begin() ((void)0)
+#define krl_frame_end() ((void)0)
+#define krp_mem(ctx, addr, size, write) ((void)0)
+#define krp_int_raise(sh, src) ((void)0)
+#define krp_int_take(sh) ((void)0)
+#define krp_int_notify(sh) ((void)0)
+#define krp_ic(writer, target) ((void)0)
+#define krp_scu_int(id, vec) ((void)0)
+#define krp_vdp1_cmd(t, cyc) ((void)0)
+#define krp_vdp1_walk() ((void)0)
+#endif
+
+#ifdef KRONOS_SH2BLK
+#include "krblk.h"
+/* sh2int.c: an interpreter table entry changed (a hook written, a handler decoded) */
+#define KRBLK_TOUCH(cpu, id, idx) do { if (krblk_on) krblk_touch((cpu), (id), (idx)); } while (0)
+#define KRBLK_DECODED(cpu, id, idx) do { if (krblk_on) krblk_decoded((cpu), (id), (idx)); } while (0)
+#else
+#define KRBLK_TOUCH(cpu, id, idx) ((void)0)
+#define KRBLK_DECODED(cpu, id, idx) ((void)0)
+#endif
+
+#ifdef KRONOS_SCHED
+#include "krsched.h"   /* the span scheduler's hooks in memory.c, sh2core.c and yabause.c */
+#endif
+
+#endif

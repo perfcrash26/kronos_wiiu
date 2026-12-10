@@ -139,6 +139,7 @@ static volatile int fps = 60;
 
 
 #include "sh2core.h"
+#include "../../../../../wiiu/include/krhooks.h"   /* Wii U port */
 
 #if defined(__GNUC__)
 //#include <stdatomic.h>
@@ -4096,6 +4097,7 @@ scsp_midi_out_read (void)
 void FASTCALL
 scsp_w_b (SH2_struct *context, UNUSED u8* m, u32 a, u8 d)
 {
+  KRL_SND(context);
   a &= 0xFFF;
 
   if (a < 0x400)
@@ -4200,6 +4202,7 @@ scsp_w_b (SH2_struct *context, UNUSED u8* m, u32 a, u8 d)
 void FASTCALL
 scsp_w_w (SH2_struct *context, UNUSED u8* m, u32 a, u16 d)
 {
+  KRL_SND(context);
   if (a & 1)
     {
       SCSPLOG ("ERROR: scsp w_w misaligned : %.8X\n", a);
@@ -4279,6 +4282,7 @@ scsp_w_w (SH2_struct *context, UNUSED u8* m, u32 a, u16 d)
 void FASTCALL
 scsp_w_d (SH2_struct *context, UNUSED u8* m, u32 a, u32 d)
 {
+  KRL_SND(context);
   if (a & 3)
     {
       SCSPLOG ("ERROR: scsp w_d misaligned : %.8X\n", a);
@@ -4326,6 +4330,7 @@ scsp_w_d (SH2_struct *context, UNUSED u8* m, u32 a, u32 d)
 u8 FASTCALL
 scsp_r_b (SH2_struct *context, UNUSED u8* m, u32 a)
 {
+  KRL_SND(context);
   a &= 0xFFF;
 
   if (a < 0x400)
@@ -4363,6 +4368,7 @@ scsp_r_b (SH2_struct *context, UNUSED u8* m, u32 a)
 u16 FASTCALL
 scsp_r_w (SH2_struct *context, UNUSED u8* m, u32 a)
 {
+  KRL_SND(context);
   if (a & 1)
     {
       SCSPLOG ("ERROR: scsp r_w misaligned : %.8X\n", a);
@@ -4449,6 +4455,7 @@ scsp_r_w (SH2_struct *context, UNUSED u8* m, u32 a)
 u32 FASTCALL
 scsp_r_d (SH2_struct *context, UNUSED u8* m, u32 a)
 {
+  KRL_SND(context);
   if (a & 3)
     {
       SCSPLOG ("ERROR: scsp r_d misaligned : %.8X\n", a);
@@ -4806,6 +4813,7 @@ scu_interrupt_handler (void)
 u8 FASTCALL
 SoundRamReadByte (SH2_struct *context, u8* mem, u32 addr)
 {
+  KRL_SND(context);
   addr &= 0x7FFFF;
   u8 val = 0;
 
@@ -4822,6 +4830,7 @@ SoundRamReadByte (SH2_struct *context, u8* mem, u32 addr)
 void FASTCALL
 SoundRamWriteByte (SH2_struct *context, u8* mem, u32 addr, u8 val)
 {
+  KRL_SND(context);
   addr &= 0x7FFFF;
 
   // If mem4b is set, mirror ram every 256k
@@ -4852,6 +4861,7 @@ void SyncSh2And68k(SH2_struct *context){
 u16 FASTCALL
 SoundRamReadWord (SH2_struct *context, u8* mem, u32 addr)
 {
+  KRL_SND(context);
   addr &= 0xFFFFF;
   u16 val = 0;
 
@@ -4874,6 +4884,7 @@ SoundRamReadWord (SH2_struct *context, u8* mem, u32 addr)
 void FASTCALL
 SoundRamWriteWord (SH2_struct *context, u8* mem, u32 addr, u16 val)
 {
+  KRL_SND(context);
   addr &= 0xFFFFF;
 
   // If mem4b is set, mirror ram every 256k
@@ -4892,6 +4903,7 @@ SoundRamWriteWord (SH2_struct *context, u8* mem, u32 addr, u16 val)
 u32 FASTCALL
 SoundRamReadLong (SH2_struct *context, u8* mem, u32 addr)
 {
+  KRL_SND(context);
   addr &= 0xFFFFF;
   u32 val;
   u32 pre_cycle = m68kcycle;
@@ -4919,6 +4931,7 @@ SoundRamReadLong (SH2_struct *context, u8* mem, u32 addr)
 void FASTCALL
 SoundRamWriteLong (SH2_struct *context, u8* mem, u32 addr, u32 val)
 {
+  KRL_SND(context);
   addr &= 0xFFFFF;
   //u32 pre_cycle = m68kcycle;
 
@@ -5332,6 +5345,9 @@ void ScspUnLockThread() {
 
 //////////////////////////////////////////////////////////////////////////////
 
+#if defined(KRONOS_NULLVID) && KR_MEASURE
+static uint64_t krl_work_t0;   /* Wii U port: ledger, see ScspAsynMainCpu */
+#endif
 u64 newCycles = 0;
 
 void* ScspAsynMainCpu( void * p ){
@@ -5365,6 +5381,10 @@ void* ScspAsynMainCpu( void * p ){
       YabThreadUnLock(g_scsp_set_cyc_mtx);
     }
 
+#if defined(KRONOS_NULLVID) && KR_MEASURE   /* Wii U port: ledger, the frame's sound work starts with its cycles */
+    if (krl_on && cycleRequest && !krl_work_t0)
+      krl_work_t0 = krl_now();
+#endif
     m68k_inc += cycleRequest;
     // Sync 44100KHz
     while (m68k_inc >= samplecnt)
@@ -5380,6 +5400,14 @@ void* ScspAsynMainCpu( void * p ){
         ScspInternalVars->scsptiming2 = 0;
         ScspInternalVars->scsptiming1 = scsplines;
         ScspExecAsync();
+#if defined(KRONOS_NULLVID) && KR_MEASURE   /* Wii U port: ledger, the frame's sound work done (read by core 1 after the post) */
+        if (krl_work_t0) {
+          krl_scsp_work_last = krl_now() - krl_work_t0;
+          if (krl_on)
+            krl_acc[KRL_SCSP_WORK] += krl_scsp_work_last;
+          krl_work_t0 = 0;
+        }
+#endif
         YabSemPost(g_scsp_ready);
         // YabThreadYield();
         YabSemWait(g_cpu_ready);

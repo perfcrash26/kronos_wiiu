@@ -47,6 +47,7 @@
 #include "movie.h"
 #include "bios.h"
 #include "peripheral.h"
+#include "../../../../../wiiu/include/krhooks.h"   /* Wii U port */
 
 //#ifdef HAVE_LIBGL
 //#define USE_OPENGL
@@ -798,10 +799,12 @@ void switchFB8bit()
 }
 
 u8 FASTCALL DMAMappedMemoryReadByte(u32 addr) {
+  if (UNLIKELY(krp_on)) krp_mem(NULL, addr, 1, 0);   /* Wii U port: event counters */
    return ReadByteList[(addr >> 16) & 0xFFF](NULL, *(MemoryBuffer[(addr >> 16) & 0xFFF]), addr);
 }
 
 u8 FASTCALL SH2MappedMemoryReadByte(SH2_struct *context, u32 addr) {
+  if (UNLIKELY(krp_on)) krp_mem(context, addr, 1, 0);   /* Wii U port: event counters */
 CACHE_LOG("rb %x %x\n", addr, addr >> 29);
    switch (addr >> 29)
    {
@@ -854,12 +857,14 @@ LOG("Unhandled Byte R %x\n", addr);
 
 
 u16 FASTCALL DMAMappedMemoryReadWord(u32 addr) {
+  if (UNLIKELY(krp_on)) krp_mem(NULL, addr, 2, 0);   /* Wii U port: event counters */
   return ReadWordList[(addr >> 16) & 0xFFF](NULL, *(MemoryBuffer[(addr >> 16) & 0xFFF]), addr);
 }
 
 
 u16 FASTCALL SH2MappedMemoryReadWord(SH2_struct *context, u32 addr)
 {
+  if (UNLIKELY(krp_on)) krp_mem(context, addr, 2, 0);   /* Wii U port: event counters */
     int id = addr >> 29;
     if (context == NULL) id =1;
     switch (id)
@@ -911,11 +916,13 @@ LOG("Unhandled Word R %x\n", addr);
 
 u32 FASTCALL DMAMappedMemoryReadLong(u32 addr)
 {
+  if (UNLIKELY(krp_on)) krp_mem(NULL, addr, 4, 0);   /* Wii U port: event counters */
   return ReadLongList[(addr >> 16) & 0xFFF](NULL, *(MemoryBuffer[(addr >> 16) & 0xFFF]), addr);
 }
 
 u32 FASTCALL SH2MappedMemoryReadLong(SH2_struct *context, u32 addr)
 {
+  if (UNLIKELY(krp_on)) krp_mem(context, addr, 4, 0);   /* Wii U port: event counters */
   int id = addr >> 29;
   if (context == NULL) id =1;
   switch (id)
@@ -973,6 +980,7 @@ LOG("Unhandled SH2 Long R %x %d\n", addr,(addr >> 29));
 
 void FASTCALL DMAMappedMemoryWriteByte(u32 addr, u8 val)
 {
+  if (UNLIKELY(krp_on)) krp_mem(NULL, addr, 1, 1);   /* Wii U port: event counters */
   SH2WriteNotify(MSH2, addr, 1);
   SH2WriteNotify(SSH2, addr, 1);
     WriteByteList[(addr >> 16) & 0xFFF](NULL, *(MemoryBuffer[(addr >> 16) & 0xFFF]), addr, val);
@@ -980,6 +988,7 @@ void FASTCALL DMAMappedMemoryWriteByte(u32 addr, u8 val)
 
 void FASTCALL SH2MappedMemoryWriteByte(SH2_struct *context, u32 addr, u8 val)
 {
+  if (UNLIKELY(krp_on)) krp_mem(context, addr, 1, 1);   /* Wii U port: event counters */
    int id = addr >> 29;
    if (context == NULL) id =1;
    SH2WriteNotify(context, addr, 1);
@@ -1042,6 +1051,7 @@ LOG("Unhandled Byte W %x\n", addr);
 
 void FASTCALL DMAMappedMemoryWriteWord(u32 addr, u16 val)
 {
+  if (UNLIKELY(krp_on)) krp_mem(NULL, addr, 2, 1);   /* Wii U port: event counters */
   SH2WriteNotify(MSH2, addr, 2);
   SH2WriteNotify(SSH2, addr, 2);
   WriteWordList[(addr >> 16) & 0xFFF](NULL, *(MemoryBuffer[(addr >> 16) & 0xFFF]), addr, val);
@@ -1049,6 +1059,7 @@ void FASTCALL DMAMappedMemoryWriteWord(u32 addr, u16 val)
 
 void FASTCALL SH2MappedMemoryWriteWord(SH2_struct *context, u32 addr, u16 val)
 {
+  if (UNLIKELY(krp_on)) krp_mem(context, addr, 2, 1);   /* Wii U port: event counters */
    int id = addr >> 29;
    if (context == NULL) id =1;
    SH2WriteNotify(context, addr, 2);
@@ -1113,6 +1124,7 @@ LOG("Unhandled Word W %x\n", addr);
 
 void FASTCALL DMAMappedMemoryWriteLong(u32 addr, u32 val)
 {
+  if (UNLIKELY(krp_on)) krp_mem(NULL, addr, 4, 1);   /* Wii U port: event counters */
   SH2WriteNotify(MSH2, addr, 4);
   SH2WriteNotify(SSH2, addr, 4);
   WriteLongList[(addr >> 16) & 0xFFF](NULL, *(MemoryBuffer[(addr >> 16) & 0xFFF]), addr, val);
@@ -1120,6 +1132,7 @@ void FASTCALL DMAMappedMemoryWriteLong(u32 addr, u32 val)
 
 void FASTCALL SH2MappedMemoryWriteLong(SH2_struct *context, u32 addr, u32 val)
 {
+  if (UNLIKELY(krp_on)) krp_mem(context, addr, 4, 1);   /* Wii U port: event counters */
    int id = addr >> 29;
    if (context == NULL) id =1;
    SH2WriteNotify(context, addr, 4);

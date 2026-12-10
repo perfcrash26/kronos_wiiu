@@ -32,6 +32,7 @@
 #include "bios.h"
 #include "yabause.h"
 #include "sh2int_kronos.h"
+#include "../../../../../../wiiu/include/krhooks.h"   /* Wii U port */
 
 #include "cs2.h"
 
@@ -103,6 +104,8 @@ void SH2HandleInterrupts(SH2_struct *context)
   {
     u32 oldpc = context->regs.PC;
     u32 persr = context->regs.SR.part.I;
+    if (UNLIKELY(krp_on))   /* Wii U port: event counters */
+      krp_int_take(context);
     context->regs.R[15] -= 4;
     SH2MappedMemoryWriteLong(context, context->regs.R[15], context->regs.SR.all);
     context->regs.R[15] -= 4;

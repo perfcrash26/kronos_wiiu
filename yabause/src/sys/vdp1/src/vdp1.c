@@ -35,6 +35,7 @@
 #include "sh2core.h"
 #include "ygl.h"
 #include "yui.h"
+#include "../../../../../wiiu/include/krhooks.h"   /* Wii U port */
 
 // #define DEBUG_CMD_LIST
 // #define FRAMELOG printf
@@ -976,7 +977,7 @@ static int Vdp1NormalSpriteDraw(vdp1cmd_struct *cmd, u8 * ram, Vdp1 * regs){
     }
   }
 
-  VIDCore->Vdp1NormalSpriteDraw(cmd, ram, regs);
+  KRL_TIME(KRL_V1_REC, VIDCore->Vdp1NormalSpriteDraw(cmd, ram, regs));
   return ret;
 }
 
@@ -1119,7 +1120,7 @@ static int Vdp1ScaledSpriteDraw(vdp1cmd_struct *cmd, u8 * ram, Vdp1 * regs) {
     }
   }
 
-  VIDCore->Vdp1ScaledSpriteDraw(cmd, ram, regs);
+  KRL_TIME(KRL_V1_REC, VIDCore->Vdp1ScaledSpriteDraw(cmd, ram, regs));
   return ret;
 }
 
@@ -1178,7 +1179,7 @@ static int Vdp1DistortedSpriteDraw(vdp1cmd_struct *cmd, u8 * ram, Vdp1 * regs) {
     }
   }
 
-  VIDCore->Vdp1DistortedSpriteDraw(cmd, ram, regs);
+  KRL_TIME(KRL_V1_REC, VIDCore->Vdp1DistortedSpriteDraw(cmd, ram, regs));
   return ret;
 }
 
@@ -1223,7 +1224,7 @@ static int Vdp1PolygonDraw(vdp1cmd_struct *cmd, u8 * ram, Vdp1 * regs) {
   cmd->h = 1;
   cmd->flip = 0;
 
-  VIDCore->Vdp1PolygonDraw(cmd, ram, regs);
+  KRL_TIME(KRL_V1_REC, VIDCore->Vdp1PolygonDraw(cmd, ram, regs));
   return 1;
 }
 
@@ -1269,7 +1270,7 @@ static int Vdp1PolylineDraw(vdp1cmd_struct *cmd, u8 * ram, Vdp1 * regs) {
       cmd->G[(i * 3) + 2] = (float)((color2 & 0x7C00) >> 10) / (float)(0x1F) - 0.5f;
     }
   }
-  VIDCore->Vdp1PolylineDraw(cmd, ram, regs);
+  KRL_TIME(KRL_V1_REC, VIDCore->Vdp1PolylineDraw(cmd, ram, regs));
 
   return 1;
 }
@@ -1312,7 +1313,7 @@ static int Vdp1LineDraw(vdp1cmd_struct *cmd, u8 * ram, Vdp1 * regs) {
   cmd->h = 1;
   cmd->flip = 0;
 
-  VIDCore->Vdp1LineDraw(cmd, ram, regs);
+  KRL_TIME(KRL_V1_REC, VIDCore->Vdp1LineDraw(cmd, ram, regs));
 
   return 1;
 }
@@ -1423,6 +1424,8 @@ static int lastHash = -1;
 void Vdp1DrawCommands(u8 * ram, Vdp1 * regs)
 {
   int cylesPerLine  = getVdp1CyclesPerLine();
+  if (UNLIKELY(krp_on))   /* Wii U port: event counters */
+    krp_vdp1_walk();
 
   if ((Vdp1External.status&VDP1_STATUS_MASK) == VDP1_STATUS_IDLE) {
     FRAMELOG("Start vdp1 Draw %d(%d)\n", yabsys.LineCount, yabsys.DecilineCount);
@@ -1572,6 +1575,8 @@ void Vdp1DrawCommands(u8 * ram, Vdp1 * regs)
       } else {
         yabsys.vdp1cycles += 16;
       }
+      if (UNLIKELY(krp_on))   /* Wii U port: event counters, the command and its VDP1 cycles */
+        krp_vdp1_cmd((command & 0x4000) ? 16 : (command & 0xF), yabsys.vdp1cycles);
       vdp1_clock -= yabsys.vdp1cycles;
       yabsys.vdp1cycles = 0;
 
@@ -1716,7 +1721,7 @@ void Vdp1FakeDrawCommands(u8 * ram, Vdp1 * regs)
 static int Vdp1Draw(void)
 {
   FRAMELOG_CMD("Vdp1Draw %d\n", yabsys.LineCount);
-  VIDCore->Vdp1Draw();
+  KRL_TIME(KRL_V1_WALK, VIDCore->Vdp1Draw());   /* Wii U port: ledger, the command-table walk */
    if ((Vdp1External.status&VDP1_STATUS_MASK) == VDP1_STATUS_IDLE) {
      FRAMELOG("Vdp1Draw end at line %d \n", yabsys.LineCount);
      ScuSendDrawEnd();

@@ -100,6 +100,8 @@ PERFETTO_TRACK_EVENT_STATIC_STORAGE();
 
 //#define DEBUG_ACCURACY
 
+#include "../../../../wiiu/include/krhooks.h"   /* Wii U port: the port's hooks (measurement, the span scheduler, the sound frame) */
+
 #define THREAD_LOG //printf
 
 //////////////////////////////////////////////////////////////////////////////
@@ -238,7 +240,9 @@ static void sh2ExecuteSync( SH2_struct* sh, int req ) {
    int unbiasedReq = req + sh->cdiff;
    if (unbiasedReq > 0) {
      int sh2start = sh->cycles;
+     KRL_CPU(sh);   /* Wii U port: the profiler's guest PC */
      SH2Exec(sh, unbiasedReq);
+     KRL_CPU(NULL);
      sh->cdiff = unbiasedReq - (sh->cycles-sh2start);
    } else {
      sh->cdiff += req;
@@ -838,7 +842,14 @@ void SyncCPUtoSCSP();
 u64 g_m68K_dec_cycle = 0;
 
 
-int YabauseEmulate(void) {
+static int YabauseEmulateBody(void);
+int YabauseEmulate(void) {   /* Wii U port: the whole frame in the ledger */
+   int r;
+   KRL_TIME(KRL_EMU_TOTAL, r = YabauseEmulateBody());
+   return r;
+}
+
+static int YabauseEmulateBody(void) {
    int ret = 0;
    yabsys.frame_count++;
 
@@ -875,12 +886,14 @@ int YabauseEmulate(void) {
    yabsys.DecilineCount = 0;
 
    ScspAddCycles((u64)(44100 * 256) / frames);
-   SyncCPUtoSCSP();
+   KRL_TIME(KRL_SCSP_WAIT, SyncCPUtoSCSP());   /* Wii U port: ledger sites in this loop */
+   krl_frame_begin();
 
    while (yabsys.LineCount < yabsys.MaxLineCount)
    {
+      KRL_DECILINE_BEGIN();   /* Wii U port: ledger, the deciline's VDP events up to the cycle loop */
       PROFILE_START("Total Emulation");
-      VIDCore->setupFrame();
+      KRL_TIME(KRL_EV_SETUP, VIDCore->setupFrame());   /* Wii U port: ledger */
 #ifdef YAB_STATICS
 		 u64 current_cpu_clock = YabauseGetTicks();
 #endif
@@ -891,23 +904,22 @@ int YabauseEmulate(void) {
     if (yabsys.DecilineCount == HBLANKOUT_STEP)
     {
       PROFILE_START("hblankout");
-      Vdp1StartVisibleLine();
-      Vdp2StartVisibleLine();
+      KRL_TIME(KRL_EV_LINEO, Vdp1StartVisibleLine(); Vdp2StartVisibleLine());
       PROFILE_STOP("hblankout");
     }
     if(yabsys.DecilineCount == HBLANKIN_IT_STEP) //Hblankin
     {
       // HBlankIN
       PROFILE_START("hblankin");
-      Vdp2HBlankIN_It();
+      KRL_TIME(KRL_EV_LINEO, Vdp2HBlankIN_It());
       PROFILE_STOP("hblankin");
     }
     if(yabsys.DecilineCount == HBLANKIN_STEP) //Hblankin
     {
       // HBlankIN
       PROFILE_START("hblankin");
-      Vdp1HBlankIN();
-      Vdp2HBlankIN();
+      KRL_TIME(KRL_EV_LINE1, Vdp1HBlankIN());
+      KRL_TIME(KRL_EV_LINE2, Vdp2HBlankIN());
       PROFILE_STOP("hblankin");
     }
     if ((yabsys.DecilineCount == VBLANKIN_IT_STEP) && (yabsys.LineCount == yabsys.VBlankLineCount))
@@ -915,16 +927,13 @@ int YabauseEmulate(void) {
 
       PROFILE_START("vblankin");
       // VBlankIN
-      SmpcINTBACKEnd();
-      Vdp2VBlankIN_It();
-      Vdp1VBlankIN_It();
+      KRL_TIME(KRL_EV_VBL, SmpcINTBACKEnd(); Vdp2VBlankIN_It(); Vdp1VBlankIN_It());
       PROFILE_STOP("vblankin");
     }
     if ((yabsys.DecilineCount == VBLANKIN_STEP) && (yabsys.LineCount == yabsys.VBlankLineCount))
     {
       PROFILE_START("vblankin_out");
-      Vdp2VBlankIN();
-      Vdp1VBlankIN();
+      KRL_TIME(KRL_EV_VBL, Vdp2VBlankIN(); Vdp1VBlankIN());
       PROFILE_STOP("vblankin_out");
       CheatDoPatches(MSH2);
     }
@@ -932,24 +941,26 @@ int YabauseEmulate(void) {
     if ((yabsys.DecilineCount == VBLANKOUT_IT_STEP) && (yabsys.LineCount == (yabsys.MaxLineCount-2))) {
       // VBlankOUT
       PROFILE_START("VDP2");
-      Vdp2VBlankOUT_It();
+      KRL_TIME(KRL_EV_VBL, Vdp2VBlankOUT_It());
       PROFILE_STOP("VDP2");
     }
 
     if ((yabsys.DecilineCount == VBLANKOUT_STEP) && (yabsys.LineCount == (yabsys.MaxLineCount-2))) {
       // VBlankOUT
       PROFILE_START("VDP2");
-      Vdp2VBlankOUT();
-      Vdp1VBlankOUT();
+      KRL_TIME(KRL_EV_VBL, Vdp2VBlankOUT(); Vdp1VBlankOUT());
       PROFILE_STOP("VDP2");
     }
 
     THREAD_LOG("Unlock MSH2\n");
+    KRL_CPUS_BEGIN();   /* Wii U port: ledger */
 
     int nb_cycles = cycles[yabsys.DecilineCount][0][!yabsys.IsPal];
     while (nb_cycles > 0) {
       int cycles_to_run = (nb_cycles >= MIN_STEP_RUN)?MIN_STEP_RUN:nb_cycles;
       nb_cycles -= cycles_to_run;
+      if (KRL_LOCKSTEP_STEP(sh2ExecuteSync, cycles_to_run))   /* Wii U port: measurement */
+        continue;
       sh2ExecuteSync(MSH2, cycles_to_run);
       if (yabsys.IsSSH2Running) {
         sh2ExecuteSync(SSH2, cycles_to_run);
@@ -958,12 +969,13 @@ int YabauseEmulate(void) {
       ScuExec(cycles_to_run);
       PROFILE_STOP("SCU");
     }
+    KRL_CPUS_END();   /* Wii U port: ledger */
 
     PROFILE_START("SMPC");
-    SmpcExec(cycles[yabsys.DecilineCount][1][!yabsys.IsPal]);
+    KRL_TIME(KRL_SMPC, SmpcExec(cycles[yabsys.DecilineCount][1][!yabsys.IsPal]));
     PROFILE_STOP("SMPC");
     PROFILE_START("CDB");
-    Cs2Exec(cycles[yabsys.DecilineCount][1][!yabsys.IsPal]);
+    KRL_TIME(KRL_CD, Cs2Exec(cycles[yabsys.DecilineCount][1][!yabsys.IsPal]));
     PROFILE_STOP("CDB");
     // }
       // printf("Deciline %d line %d\n", yabsys.DecilineCount, yabsys.LineCount);
@@ -974,6 +986,8 @@ int YabauseEmulate(void) {
       PROFILE_STOP("Total Emulation");
    }
 
+   KRL_PHASE(KRL_EMU_TOTAL);
+   krl_frame_end();   /* Wii U port: ledger */
    syncVideoMode();
    FPSDisplay();
 

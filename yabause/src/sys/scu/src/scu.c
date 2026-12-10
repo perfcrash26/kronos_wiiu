@@ -31,6 +31,7 @@
 #include "vdp1.h"
 #include "yabause.h"
 #include <inttypes.h>
+#include "../../../../../wiiu/include/krhooks.h"   /* Wii U port */
 
 Scu * ScuRegs;
 scudspregs_struct * ScuDsp;
@@ -627,6 +628,7 @@ void dsp_dma03(scudspregs_struct *sc, u32 inst)
     {
       if (sel == 0x04){
         sc->ProgramRam[index] = DMAMappedMemoryReadLong((sc->RA0M << 2));
+        KR_DSP_DIRTY();   /* Wii U port: profiler, program RAM written */
         //LOG("read from %08X to P[%d] val %08X", (sc->RA0 << 2), index, sc->ProgramRam[index]);
         index++;
       }
@@ -646,6 +648,7 @@ void dsp_dma03(scudspregs_struct *sc, u32 inst)
 
       if (sel == 0x04){
         sc->ProgramRam[index] = DMAMappedMemoryReadLong((sc->RA0M << 2));
+        KR_DSP_DIRTY();   /* Wii U port: profiler, program RAM written */
         //LOG("read from %08X to P[%d] val %08X", (sc->RA0 << 2), index, sc->ProgramRam[index]);
         index++;
       }else{
@@ -1761,9 +1764,13 @@ static void ScuDspExec(u32 timing) {
    }
 
 //////////////////////////////////////////////////////////////////////////////
-void ScuExec(u32 timing) {
+/* Wii U port: the body of ScuExec; timed = 1 in the ledger's timed loop iterations: its parts are timed (KRL_PART).
+   Inlined twice with a constant, so the plain path has no extra test. */
+static INLINE void ScuExecBody(u32 timing, const int timed) {
+  KRL_PART_START(timed);
 
   ScuTestAllInterrupt();
+  KRL_PART(timed, KRL_SCU_INT);
   ScuDmaProc(&ScuRegs->dma0, (int)timing - ScuRegs->dma0.consumedCycles);
   ScuDmaProc(&ScuRegs->dma1, (int)timing - ScuRegs->dma1.consumedCycles);
   ScuDmaProc(&ScuRegs->dma2, (int)timing - ScuRegs->dma2.consumedCycles);
@@ -1771,12 +1778,14 @@ void ScuExec(u32 timing) {
   ScuRegs->dma0.consumedCycles = 0;
   ScuRegs->dma1.consumedCycles = 0;
   ScuRegs->dma2.consumedCycles = 0;
+  KRL_PART(timed, KRL_SCU_DMA);
 
    // is dsp executing?
    if (ScuDsp->ProgControlPort.part.EX) {
-     ScuDspExec(timing>>1);
+     KRL_SCU_DSP(ScuDspExec, timing>>1);   /* Wii U port: ledger and profiler */
    }
 
+   KRL_PART_MARK(timed);
    if ( ScuRegs->T1MD & 0x1 ){
      if ((ScuRegs->T1MD & 0x80) == 0) {
        ScuTimer1Exec(timing);
@@ -1787,6 +1796,15 @@ void ScuExec(u32 timing) {
        }
      }
    }
+   KRL_PART(timed, KRL_SCU_TMR);
+}
+
+void ScuExec(u32 timing) {
+  if (UNLIKELY(KRL_SAMPLING())) {
+    ScuExecBody(timing, 1);
+    return;
+  }
+  ScuExecBody(timing, 0);
 }
 
 //////////////////////////////////////////////////////////////////////////////
@@ -2798,6 +2816,7 @@ void FASTCALL ScuWriteLong(SH2_struct *sh, u8* mem, u32 addr, u32 val) {
       case 0x84: // DSP Program Ram Data Port
          //LOG("scu: wrote %08X to DSP Program ram offset %02X", val, ScuDsp->PC);
          ScuDsp->ProgramRam[ScuDsp->PC] = val;
+         KR_DSP_DIRTY();   /* Wii U port: profiler, program RAM written */
          ScuDsp->PC++;
          ScuDsp->ProgControlPort.part.P = ScuDsp->PC;
          break;
@@ -2919,6 +2938,8 @@ static void ScuTestAllInterrupt()
 
 static INLINE void SetInterrupt(u8 id) {
   int statusbit = ScuInterrupt[id].status;
+  if (UNLIKELY(krp_on))   /* Wii U port: event counters */
+    krp_scu_int(id, ScuInterrupt[id].vector);
 
   ScuRegs->IST |= statusbit;
   ScuRegs->ITEdge |= statusbit;
@@ -3043,6 +3064,8 @@ void ScuSendDSPEnd(void) {
 //////////////////////////////////////////////////////////////////////////////
 
 void ScuSendSoundRequest(void) {
+   KRL_COUNT(KRL_C_SND_REQ, 1);   /* Wii U port: ledger (from the sound thread; counts only) */
+   KRL_COUNT(KRL_C_SND_REQ_UNMASKED, !(ScuRegs->IMS & ScuInterrupt[SOUND_REQ].status));
    SetInterrupt(SOUND_REQ);
    ScuChekIntrruptDMA(5);
 }
