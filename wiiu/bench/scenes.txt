@@ -1,0 +1,23 @@
+# Kronos bench scenes: real gameplay for every frame of a 1260-frame run (checked with shots every 60 frames, on x86
+# and in Cemu).
+# One scene per line: <name> <host> <keys>. host wiiu: states made in Cemu (Wii U byte order, also the console's);
+# host x86: states made by the x86 bench (they do not load on the Wii U, nor the Wii U ones on x86).
+# Add the run's own keys after these: frames=, kronos_sh2core=12, sched=2 q=512 wonce=1, the game's watch= seeds.
+# The states are not in the repo (they hold the games' RAM): make them as described per scene.
+#
+# nights: NiGHTS in flight through Spring Valley, mare 1 (score, links, the mare's lap past the palace, timer 117 ->
+#   97). States nights_f / nights_fx: from nights_g / nights_x (Claris standing at the course start) with
+#   press=0:up:200 press=200:right:30 (she walks into the Ideya palace, NiGHTS appears at ~f210), saved after
+#   frame 300. Script: hold left (fly the course), up / down weaves, boost (Saturn A = RetroPad b) every 150 frames.
+#   No input from the state: NiGHTS hovers in place (still).
+# sonicr: Sonic R attract-mode demo race on Resort Island (the game drives Sonic; Tails, Knuckles, Eggman race too),
+#   no input. States sonicr_d / sonicr_dx: boot with no input, saved after frame 4700 (the demo starts ~f4600).
+#   Steering Sonic from the race state with open-loop presses was tried and dropped (he stops at walls at the first
+#   corner in every variant). Any press would end the demo: none.
+# msh: MSHvSF CPU-vs-CPU demo fight (unchanged), 4M extended RAM cartridge.
+nights wiiu loadstate=nights_f game=nights.cue press=0:left:1400 press=100:up:30 press=400:up:30 press=700:up:30 press=1000:up:30 press=1300:up:30 press=250:down:30 press=550:down:30 press=850:down:30 press=1150:down:30 press=50:b:20 press=200:b:20 press=350:b:20 press=500:b:20 press=650:b:20 press=800:b:20 press=950:b:20 press=1100:b:20 press=1250:b:20
+nights x86 loadstate=nights_fx game=nights.cue press=0:left:1400 press=100:up:30 press=400:up:30 press=700:up:30 press=1000:up:30 press=1300:up:30 press=250:down:30 press=550:down:30 press=850:down:30 press=1150:down:30 press=50:b:20 press=200:b:20 press=350:b:20 press=500:b:20 press=650:b:20 press=800:b:20 press=950:b:20 press=1100:b:20 press=1250:b:20
+sonicr wiiu loadstate=sonicr_d game=sonicr.cue
+sonicr x86 loadstate=sonicr_dx game=sonicr.cue
+msh wiiu loadstate=mshvsf_f game=mshvsf.cue kronos_addon_cartridge=4M_extended_ram
+msh x86 loadstate=mshvsf_x game=mshvsf.cue kronos_addon_cartridge=4M_extended_ram
