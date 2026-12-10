@@ -214,6 +214,7 @@ static void BUPInstallHooks(SH2_struct *context) {
     LOG_BUP("BUPInstallHooks replace vector @0x%x pointed @0x%x\n", vector, addr);
     int id = (vector >> 20) & 0xFFF;
     cacheCode[context->isslave][cacheId[id]][(vector>>1) & cacheMask[cacheId[id]]] = BUPEntries[i];
+    KRBLK_TOUCH(context->isslave, cacheId[id], (vector>>1) & cacheMask[cacheId[id]]);   /* Wii U port */
   }
 
   //Free the hook
@@ -243,6 +244,7 @@ static void BUPDetectInit(SH2_struct *context)
    int id = (context->regs.PR >> 20) & 0xFFF;
    int addr = context->regs.PR >> 1;
    cacheCode[context->isslave][cacheId[id]][addr & cacheMask[cacheId[id]]] = BUPInstallHooks;
+   KRBLK_TOUCH(context->isslave, cacheId[id], addr & cacheMask[cacheId[id]]);   /* Wii U port */
 
    //And finally execute the code
    context->instruction = krfetchlist[id](context, context->regs.PC);
@@ -262,6 +264,7 @@ void decode(SH2_struct *context) {
 // if (cacheId[id] == 6) YabErrorMsg("Decode intstructions from Data array\n");
 if (cacheId[id] == 7) YabErrorMsg("Decode intstructions from unxpected area @0x%x\n", context->regs.PC);
   cacheCode[context->isslave][cacheId[id]][(context->regs.PC >> 1) & cacheMask[cacheId[id]]] = opcodeTable[opcode];
+  KRBLK_DECODED(context->isslave, cacheId[id], (context->regs.PC >> 1) & cacheMask[cacheId[id]]);   /* Wii U port */
   context->instruction = opcode;
   if (SH2Core->id == SH2CORE_KRONOS_DEBUG_INTERPRETER) {
     SH2HandleBackTrace(context);
@@ -858,11 +861,13 @@ void SH2KronosUpdateInterruptReturnHandling(SH2_struct *context) {
   int addr = context->interruptReturnAddress>>1;
   int id = (addr >> 19) & 0xFFF;
   cacheCode[context->isslave][cacheId[id]][addr & cacheMask[cacheId[id]]] = decode;
+  KRBLK_TOUCH(context->isslave, cacheId[id], addr & cacheMask[cacheId[id]]);   /* Wii U port */
   //update hook reference to new PC
   context->interruptReturnAddress = context->regs.PC;
   addr = (context->regs.PC)>>1;
   id = (addr >> 19) & 0xFFF;
   cacheCode[context->isslave][cacheId[id]][addr & cacheMask[cacheId[id]]] = outOfInt;
+  KRBLK_TOUCH(context->isslave, cacheId[id], addr & cacheMask[cacheId[id]]);   /* Wii U port */
 }
 void SH2KronosUpdateInterruptDebugReturnHandling(SH2_struct *context) {
   // while (context->branchDepth < 0) {
@@ -891,6 +896,9 @@ static void SH2KronosNotifyInterrupt(SH2_struct *context) {
     int id = (addr >> 19) & 0xFFF;
   context->itTriggerCycles = context->cycles + INTERRUPT_HANDLING_DELAY;
     cacheCode[context->isslave][cacheId[id]][addr & cacheMask[cacheId[id]]] = decodeInt;
+    if (UNLIKELY(krp_on))   /* Wii U port: event counters */
+      krp_int_notify(context);
+    KRBLK_TOUCH(context->isslave, cacheId[id], addr & cacheMask[cacheId[id]]);   /* Wii U port */
   }
 }
 
@@ -900,6 +908,7 @@ static void insertInterruptReturnHandling(SH2_struct *context) {
     int id = (addr >> 19) & 0xFFF;
     context->interruptReturnAddress = context->regs.PC;
     cacheCode[context->isslave][cacheId[id]][addr & cacheMask[cacheId[id]]] = outOfInt;
+    KRBLK_TOUCH(context->isslave, cacheId[id], addr & cacheMask[cacheId[id]]);   /* Wii U port */
   }
 }
 
@@ -910,6 +919,7 @@ static void notify(SH2_struct *context, u32 start, u32 length) {
     int addr = (start + i) >> 1;
     if (cacheCode[context->isslave][cacheId[id]][addr & cacheMask[cacheId[id]]] != outOfInt)
       cacheCode[context->isslave][cacheId[id]][addr & cacheMask[cacheId[id]]] = decode;
+    KRBLK_TOUCH(context->isslave, cacheId[id], addr & cacheMask[cacheId[id]]);   /* Wii U port: every entry of the range */
   }
 }
 
@@ -1018,3 +1028,8 @@ SH2Interface_struct SH2KronosDebugInterpreter = {
    SH2KronosInterpreterAddCycles,
    SH2KronosUpdateInterruptDebugReturnHandling
 };
+
+#ifdef KRONOS_SH2BLK
+/* Wii U port: what the block cache core (wiiu/sh2_ppc/krblk.c) needs of the tables and hooks above */
+const krblk_interp_view krblk_interp = { cacheCode, cacheId, cacheMask, decode, outOfInt, SH2KronosNotifyInterrupt };
+#endif

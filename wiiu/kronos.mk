@@ -34,6 +34,22 @@ ifeq ($(KR_MEASURE),1)
 endif
 SOURCES_C += $(WIIU_DIR)/video/vid_null.c
 
+# the SH-2 block cache core (id 10, option kronos_sh2core=10; 11 tests its stop path) next to Kronos's interpreter (8, the default)
+SH2PPC_DIR := $(WIIU_DIR)/sh2_ppc
+FLAGS += -DKRONOS_SH2BLK
+INCLUDE_DIRS += $(SH2PPC_DIR)
+SOURCES_C += $(SH2PPC_DIR)/krblk.c $(SH2PPC_DIR)/krloop.c
+# the PowerPC recompiler on the block cache (ids 12 and 13); on x86 its code runs in krppc_sim.c
+FLAGS += -DKRONOS_SH2PPC
+SOURCES_C += $(SH2PPC_DIR)/krppc.c $(SH2PPC_DIR)/krppc_mem.c $(SH2PPC_DIR)/krppc_ops.c $(SH2PPC_DIR)/krppc_branch.c
+SOURCES_C += $(SH2PPC_DIR)/krppc_host_wiiu.c $(SH2PPC_DIR)/krppc_host_sim.c $(SH2PPC_DIR)/krppc_selftest.c
+SOURCES_C += $(SH2PPC_DIR)/krppc_kind.c $(SH2PPC_DIR)/krppc_sim.c
+
+# KRPPC_LAYOUT_STRESS=1: a test build with the recompiler's entry-stub table placed across a 16-bit split boundary
+ifeq ($(KRPPC_LAYOUT_STRESS),1)
+	FLAGS += -DKRPPC_LAYOUT_STRESS
+endif
+
 ifeq ($(STRICT_FP),1)
 	FLAGS := $(filter-out -ffast-math,$(FLAGS)) -ffp-contract=off
 endif

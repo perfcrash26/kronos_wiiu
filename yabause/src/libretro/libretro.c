@@ -33,6 +33,9 @@
 #include "vidcs.h"
 #include "ygl.h"
 #include "sh2int_kronos.h"
+#ifdef KRONOS_SH2BLK   /* Wii U port: the block cache SH-2 core */
+#include "krblk.h"
+#endif
 #include "libretro_core_options.h"
 
 yabauseinit_struct yinit;
@@ -66,6 +69,7 @@ static int video_filter_type = 0;
 static int g_skipframe = 0;
 static int g_videoformattype = -1;
 static int g_usecache = 0;
+static int g_sh2core = 8;   /* Wii U port: kronos_sh2core, the SH-2 core id (8 interpreter, 10 block cache) */
 static int resolution_mode = RES_ORIGINAL;
 static int initial_resolution_mode = 0;
 static int force_downsampling = 0;
@@ -644,6 +648,14 @@ M68K_struct *M68KCoreList[] = {
 SH2Interface_struct *SH2CoreList[] = {
     &SH2KronosInterpreter,
     &SH2KronosDebugInterpreter,
+#ifdef KRONOS_SH2BLK
+    &SH2KronosBlock,   /* Wii U port */
+    &SH2KronosBlockTest,
+#ifdef KRONOS_SH2PPC
+    &SH2KronosPPC,
+    &SH2KronosPPCTest,
+#endif
+#endif
     NULL
 };
 
@@ -916,6 +928,11 @@ void check_variables(void)
       else if (strcmp(var.value, "5") == 0)
          g_skipframe = 5;
    }
+
+   var.key = "kronos_sh2core";   /* Wii U port: not in the option list, set by the Wii U frontends and kronos_bench */
+   var.value = NULL;
+   if (environ_cb(RETRO_ENVIRONMENT_GET_VARIABLE, &var) && var.value)
+      g_sh2core = atoi(var.value);
 
 #ifdef USE_CACHE
    var.key = "kronos_usecache";
@@ -1594,7 +1611,7 @@ bool retro_load_game_common()
 
    yinit.vidcoretype             = VIDCORE_CS;
    yinit.percoretype             = PERCORE_LIBRETRO;
-   yinit.sh2coretype             = 8;
+   yinit.sh2coretype             = g_sh2core;   /* Wii U port: was 8 */
    yinit.sndcoretype             = SNDCORE_LIBRETRO;
    yinit.m68kcoretype            = M68KCORE_MUSASHI;
    yinit.regionid                = REGION_AUTODETECT;

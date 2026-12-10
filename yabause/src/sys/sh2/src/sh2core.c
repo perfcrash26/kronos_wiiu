@@ -708,6 +708,12 @@ void SH2SetRegisters(SH2_struct *context, sh2regs_struct * r)
 
 void SH2WriteNotify(SH2_struct *context, u32 start, u32 length) {
    if (SH2Core->WriteNotify) {
+#ifdef KRONOS_SH2BLK   /* Wii U port: the block core's notify would change neither CPU's table */
+     if (krblk_on && kr_wn_filter && !krblk_notify_needed(start, length)) {
+       KRL_COUNT(KRL_C_NOTIFY_SKIPPED, 1);
+       return;
+     }
+#endif
      SH2Core->WriteNotify(MSH2, start, length);
      SH2Core->WriteNotify(SSH2, start, length);
    }
