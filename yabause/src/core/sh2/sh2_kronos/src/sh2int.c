@@ -432,8 +432,22 @@ void SH2KronosInterpreterDeInit(void)
 
 //////////////////////////////////////////////////////////////////////////////
 
-void SH2KronosInterpreterReset(UNUSED SH2_struct *context)
+/* Wii U port: a reset ends any interrupt handler, so the interrupt-return tracking goes with it: the address, its
+   outOfInt hook and the call depth. SH2LoadState starts with SH2Reset, so every frontend's state load passes here;
+   a state loaded inside a handler kept the old address before, and SH2KronosNotifyInterrupt then placed no hook:
+   interrupts stayed blocked until the PC reached the old address or an rte. */
+void SH2KronosInterpreterReset(SH2_struct *context)
 {
+  if (context->interruptReturnAddress != 0) {
+    int addr = context->interruptReturnAddress >> 1;
+    int id = (addr >> 19) & 0xFFF;
+    if (cacheCode[context->isslave][cacheId[id]][addr & cacheMask[cacheId[id]]] == outOfInt) {
+      cacheCode[context->isslave][cacheId[id]][addr & cacheMask[cacheId[id]]] = decode;
+      KRBLK_TOUCH(context->isslave, cacheId[id], addr & cacheMask[cacheId[id]]);
+    }
+  }
+  context->interruptReturnAddress = 0;
+  context->branchDepth = 0;
 }
 
 //////////////////////////////////////////////////////////////////////////////
