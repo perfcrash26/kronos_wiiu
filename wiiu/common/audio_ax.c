@@ -4,8 +4,13 @@
  * emulator writes ahead of the play position in small cache-flushed blocks; the AX frame callback (every 3 ms)
  * tracks the play position and sets the play rate by how much is queued (the rules and their reasons: audio_law.h;
  * tested by ../player/pace_test.c). A full queue makes the emulator wait (audio_ax_pace=1): that holds it to real
- * speed by the audio clock. */
+ * speed by the audio clock.
+ * AXInit and AXQuit run on a helper thread on core audio_ax_core (default 0): AX's frame thread, which runs the
+ * callback, lands on that core instead of the emulation core. Every AX voice call is then made by the callback
+ * (start_req / reset_req from the emulator); the ring has one producer (the emulator: samples, flush, barrier,
+ * write_pos) and one consumer (the callback: play_pos). */
 #include <coreinit/cache.h>
+#include <coreinit/core.h>
 #include <coreinit/thread.h>
 #include <coreinit/time.h>
 #include <sndcore2/core.h>
@@ -32,7 +37,10 @@ int (*audio_ax_idle)(void);	/* called in the pacing wait; nonzero: it used some 
 static int16_t *ring[2];
 static AXVoice *voice[2];
 static volatile uint32_t write_pos, play_pos;
-static volatile int playing, ax_ready;
+static volatile int playing, ax_ready;	/* playing: written by the callback only */
+static volatile int start_req, reset_req;	/* the emulator asks the callback to start / stop the voices */
+int audio_ax_core = 0;
+volatile int audio_ax_init_core = -1;
 static int16_t block[2][BLOCK];
 static uint32_t block_fill;
 static float speed = 1.0f, applied = 1.0f;
@@ -49,7 +57,7 @@ static volatile float st_speed_min = 1.0f;
 static inline uint32_t queued(void) { return (write_pos - play_pos) & (RING - 1); }
 int audio_ax_queued(void) { return ax_ready ? (int)queued() : 0; }
 
-static void start_voices(void)
+static void start_voices(void)	/* the callback */
 {
 	uint32_t p = play_pos;
 	int ch;
@@ -66,11 +74,19 @@ static void frame_callback(void)
 {
 	static uint32_t frames, playing_frames, still;
 	AXVoiceOffsets o;
-	uint32_t pos, q;
+	uint32_t pos, q, w;
 	float want;
 	int ch;
 	if (!ax_ready)
 		return;
+	if (reset_req) {	/* audio_ax_reset */
+		AXSetVoiceState(voice[0], AX_VOICE_STATE_STOPPED);
+		AXSetVoiceState(voice[1], AX_VOICE_STATE_STOPPED);
+		playing = 0;
+		start_req = 0;
+		reset_req = 0;
+		return;
+	}
 	AXGetVoiceOffsets(voice[0], &o);
 	pos = o.currentOffset & (RING - 1);
 	consumed += (pos - play_pos) & (RING - 1);
@@ -81,7 +97,16 @@ static void frame_callback(void)
 	}
 	still = playing && pos == play_pos ? still + 1 : 0;
 	play_pos = pos;
-	q = queued();
+	w = write_pos;	/* once: the samples before it are flushed (write_block's barrier) */
+	q = (w - pos) & (RING - 1);
+	if (!playing && start_req) {	/* write_block: enough queued */
+		start_req = 0;
+		if (q >= START_QUEUED) {
+			start_voices();
+			still = 0;
+		}
+		return;
+	}
 	if (playing) {
 		if (q < st_qmin)
 			st_qmin = q;
@@ -133,10 +158,11 @@ static void ax_release(void)
 	}
 }
 
-int audio_ax_init(void)
+static int ax_init_here(void)
 {
 	AXInitParams init;
 	int ch;
+	audio_ax_init_core = (int)OSGetCoreId();
 	memset(&init, 0, sizeof(init));
 	init.renderer = AX_INIT_RENDERER_48KHZ;
 	AXInitWithParams(&init);
@@ -175,23 +201,63 @@ int audio_ax_init(void)
 	return 1;
 }
 
+static int ax_shutdown_here(void)
+{
+	AXDeregisterAppFrameCallback(frame_callback);
+	ax_release();
+	return 0;
+}
+
+/* run fn on a short-lived thread on core audio_ax_core (AX's frame thread follows the core that called AXInit) and
+   wait for it; -1, or no thread: on the calling thread */
+static int (*ax_fn)(void);
+static int ax_thread(int argc, const char **argv)
+{
+	(void)argc;
+	(void)argv;
+	return ax_fn();
+}
+
+static int ax_on_core(int (*fn)(void))
+{
+	static OSThread th __attribute__((aligned(16)));
+	static uint8_t stack[16 * 1024] __attribute__((aligned(16)));
+	static const OSThreadAttributes aff[3] = { OS_THREAD_ATTRIB_AFFINITY_CPU0, OS_THREAD_ATTRIB_AFFINITY_CPU1,
+						   OS_THREAD_ATTRIB_AFFINITY_CPU2 };
+	int rc = 0;
+	if (audio_ax_core < 0 || audio_ax_core > 2)
+		return fn();
+	ax_fn = fn;
+	if (!OSCreateThread(&th, ax_thread, 0, NULL, stack + sizeof(stack), sizeof(stack), 16,
+			    aff[audio_ax_core]))
+		return fn();
+	OSSetThreadName(&th, "kronos ax init");
+	OSResumeThread(&th);
+	OSJoinThread(&th, &rc);
+	return rc;
+}
+
+int audio_ax_init(void)
+{
+	return ax_on_core(ax_init_here);
+}
+
 void audio_ax_shutdown(void)
 {
 	if (!ax_ready)
 		return;
 	ax_ready = 0;
-	AXDeregisterAppFrameCallback(frame_callback);
-	ax_release();
+	ax_on_core(ax_shutdown_here);
 }
 
-/* between games: silence, empty ring */
+/* between games: silence (the callback stops the voices), empty ring */
 void audio_ax_reset(void)
 {
 	if (!ax_ready)
 		return;
-	AXSetVoiceState(voice[0], AX_VOICE_STATE_STOPPED);
-	AXSetVoiceState(voice[1], AX_VOICE_STATE_STOPPED);
-	playing = 0;
+	start_req = 0;
+	reset_req = 1;
+	__sync_synchronize();
 	write_pos = play_pos;
 	block_fill = 0;
 }
@@ -201,7 +267,7 @@ static void write_block(void)
 	uint32_t w;
 	int ch, i;
 	if (!playing && queued() >= START_QUEUED)
-		start_voices();	/* a stall stops the voices with the ring full */
+		start_req = 1;	/* a stall stops the voices with the ring full */
 	if (queued() + BLOCK > MAX_QUEUED) {
 		/* wait for room, a millisecond at a time, never long: a stopped or stalled voice frees nothing */
 		for (i = 0; i < 50 && audio_ax_pace && playing && !output_stalled && queued() + BLOCK > MAX_QUEUED; i++) {
@@ -225,9 +291,10 @@ static void write_block(void)
 		memcpy(&ring[ch][w], block[ch], BLOCK * sizeof(int16_t));
 		DCFlushRange(&ring[ch][w], BLOCK * sizeof(int16_t));
 	}
+	__sync_synchronize();	/* the samples before write_pos, for the callback on another core */
 	write_pos = (w + BLOCK) & (RING - 1);
 	if (!playing && queued() >= START_QUEUED)
-		start_voices();
+		start_req = 1;	/* the callback starts the voices */
 }
 
 /* interleaved stereo frames from the core (native-endian int16, as AX's LPCM16 wants on this big-endian CPU) */

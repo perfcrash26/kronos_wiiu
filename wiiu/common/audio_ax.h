@@ -8,6 +8,10 @@ extern int audio_ax_pace;
 extern int audio_ax_law;		/* the play rate rule, audio_law.h (1 default, 0 the first one) */
 extern unsigned audio_ax_high;		/* samples queued at which the emulator waits */
 extern int (*audio_ax_idle)(void);
+/* the core AX is initialised on (0-2; -1: the calling thread). AX runs its frame thread {SYS AX IST} on the core that
+   called AXInit, above the app's priorities: 0 (default) keeps it off the emulation core 1. Set before audio_ax_init. */
+extern int audio_ax_core;
+extern volatile int audio_ax_init_core;	/* the core AXInit ran on (-1 before) */
 int audio_ax_init(void);
 void audio_ax_shutdown(void);
 void audio_ax_reset(void);
