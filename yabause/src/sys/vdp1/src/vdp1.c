@@ -223,6 +223,7 @@ void FASTCALL Vdp1RamWriteLong(SH2_struct *context, u8* mem, u32 addr, u32 val) 
 
 u8 FASTCALL Vdp1FrameBuffer16bReadByte(SH2_struct *context, u8* mem, u32 addr) {
    addr &= 0x3FFFF;
+   KRC_FB_READ(addr);   /* Wii U port: graphics census */
    //Bad limitation, FB shall be different size depending mode
    u32 pixIdx = addr>>1;
    if (pixIdx/512 >= 256) return 0;
@@ -238,6 +239,7 @@ u8 FASTCALL Vdp1FrameBuffer16bReadByte(SH2_struct *context, u8* mem, u32 addr) {
 
 u16 FASTCALL Vdp1FrameBuffer16bReadWord(SH2_struct *context, u8* mem, u32 addr) {
    addr &= 0x3FFFF;
+   KRC_FB_READ(addr);   /* Wii U port: graphics census */
    //Bad limitation, FB shall be different size depending mode
    u32 pixIdx = addr>>1;
    if (pixIdx/512 >= 256) return 0;
@@ -253,6 +255,7 @@ u16 FASTCALL Vdp1FrameBuffer16bReadWord(SH2_struct *context, u8* mem, u32 addr) 
 u32 FASTCALL Vdp1FrameBuffer16bReadLong(SH2_struct *context, u8* mem, u32 addr) {
    PRINT_FB("FB R L 16b @%x\n", addr);
    addr &= 0x3FFFF;
+   KRC_FB_READ(addr);   /* Wii U port: graphics census */
    //Bad limitation, FB shall be different size depending mode
    u32 pixIdx = addr>>1;
    if (pixIdx/512 >= 256) {
@@ -323,6 +326,7 @@ void FASTCALL Vdp1FrameBuffer16bWriteLong(SH2_struct *context, u8* mem, u32 addr
 
 u8 FASTCALL Vdp1FrameBuffer8bReadByte(SH2_struct *context, u8* mem, u32 addr) {
    addr &= 0x3FFFF;
+   KRC_FB_READ(addr);   /* Wii U port: graphics census */
    //Bad limitation, FB shall be different size depending mode
    u32 pixIdx = addr;
    if (pixIdx/512 >= 256) return 0;
@@ -337,6 +341,7 @@ u8 FASTCALL Vdp1FrameBuffer8bReadByte(SH2_struct *context, u8* mem, u32 addr) {
 
 u16 FASTCALL Vdp1FrameBuffer8bReadWord(SH2_struct *context, u8* mem, u32 addr) {
    addr &= 0x3FFFF;
+   KRC_FB_READ(addr);   /* Wii U port: graphics census */
    //Bad limitation, FB shall be different size depending mode
    u32 pixIdx = addr;
    if (pixIdx/512 >= 256) return 0;
@@ -354,6 +359,7 @@ u16 FASTCALL Vdp1FrameBuffer8bReadWord(SH2_struct *context, u8* mem, u32 addr) {
 u32 FASTCALL Vdp1FrameBuffer8bReadLong(SH2_struct *context, u8* mem, u32 addr) {
    PRINT_FB("FB R L 8b @%x\n", addr);
    addr &= 0x3FFFF;
+   KRC_FB_READ(addr);   /* Wii U port: graphics census */
    //Bad limitation, FB shall be different size depending mode
    u32 pixIdx = addr;
    if (pixIdx/512 >= 256) return 0;
@@ -1577,6 +1583,7 @@ void Vdp1DrawCommands(u8 * ram, Vdp1 * regs)
       }
       if (UNLIKELY(krp_on))   /* Wii U port: event counters, the command and its VDP1 cycles */
         krp_vdp1_cmd((command & 0x4000) ? 16 : (command & 0xF), yabsys.vdp1cycles);
+      KRC_VDP1_ENTRY();   /* Wii U port: graphics census, a table entry walked */
       vdp1_clock -= yabsys.vdp1cycles;
       yabsys.vdp1cycles = 0;
 

@@ -145,7 +145,9 @@ void SH2EvaluateInterrupt(SH2_struct *sh) {
       krp_int_raise(sh, krp_src);
     (void)krp_src;
     // force the next PC to be decodeWithInterrupt so that interrupt is evaluated asap
+    KRPLAY_IRQ(sh);
     if (SH2Core->notifyInterrupt != NULL) SH2Core->notifyInterrupt(sh);
+    KRPLAY_TOLD(sh);
   }
 }
 
@@ -241,6 +243,7 @@ void SH2ClearCPUConcurrency(SH2_struct *context, u8 mask) {
   }
 }
 
+KRPLAY_SH2_RUNFN(SH2BlockableExec, SH2StandardExec)   /* Wii U port: the run function as a field of the record (krplay.h) */
 #ifdef USE_CACHE
 /* Wii U port: the cache tag table is 32 MiB per CPU; it is allocated (all lines invalid) when the cache emulation
    is first used instead of being part of SH2_struct. Every user of tagWay is behind yabsys.usecache or cacheOn. */
@@ -465,6 +468,7 @@ void FASTCALL SH2TestExec(SH2_struct *context, u32 cycles)
 void FASTCALL SH2Exec(SH2_struct *context, u32 cycles)
 {
    int sh2start = context->cycles;
+   KRPLAY_BEGIN(context, cycles);   /* Wii U port: the record of what reaches the SH-2s (krplay.h) */
 #ifdef KRONOS_NULLVID   /* Wii U port: ledger, the CPU core's run and the on-chip work after it (krledger.h) */
    if (UNLIKELY(krl_samp)) {
       uint64_t t0 = krl_now(), t1;
@@ -475,6 +479,7 @@ void FASTCALL SH2Exec(SH2_struct *context, u32 cycles)
       DMAProc(context, context->cycles-sh2start);
       krl_acc[KRL_LP_CORE] += (t1 - t0) * 16;
       krl_acc[KRL_LP_ONCHIP] += (krl_now() - t1) * 16;
+      KRPLAY_END(context);
       return;
    }
 #endif
@@ -482,6 +487,7 @@ void FASTCALL SH2Exec(SH2_struct *context, u32 cycles)
    FRTExec(context);
    WDTExec(context);
    DMAProc(context, context->cycles-sh2start);
+   KRPLAY_END(context);
 }
 
 void FASTCALL SH2OnFrame(SH2_struct *context) {
@@ -707,6 +713,7 @@ void SH2SetRegisters(SH2_struct *context, sh2regs_struct * r)
 //////////////////////////////////////////////////////////////////////////////
 
 void SH2WriteNotify(SH2_struct *context, u32 start, u32 length) {
+   KRPLAY_RAM(start, length);
    if (SH2Core->WriteNotify) {
 #ifdef KRONOS_SH2BLK   /* Wii U port: the block core's notify would change neither CPU's table */
      if (krblk_on && kr_wn_filter && !krblk_notify_needed(start, length)) {

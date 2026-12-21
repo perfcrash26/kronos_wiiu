@@ -203,7 +203,10 @@ void kr_cut(SH2_struct *sh, int cause, u32 after)
 {
    const u32 t = sh->cycles + after;
    if ((s32)(sh->target_cycles - t) > 0)
+   {
       sh->target_cycles = t;
+      KRPLAY_CUT(sh);
+   }
    if (!kr_cut_cause)
       kr_cut_cause = cause;
 }
@@ -265,6 +268,7 @@ void kr_wl_undo(void)
    {
       const kr_wl_ent *e = &kr_wl[k];
       u8 *m = wl_mem(e->low);
+      KRPLAY_RAM((e->low ? 0x00200000u : 0x06000000u) | e->addr, e->size);
       for (i = 0; i < e->size; i++)
          T2WriteByte(m, (e->addr + i) & 0xFFFFF, e->oldb[i]);
       if (UNLIKELY(krp_on))
@@ -278,6 +282,7 @@ void kr_wl_redo(int k)
    const u32 ga = (e->low ? 0x00200000u : 0x06000000u) | e->addr;
    u8 *m = wl_mem(e->low), *tag;
    int i;
+   KRPLAY_RAM(ga, e->size);
    for (i = 0; i < e->size; i++)
       T2WriteByte(m, (e->addr + i) & 0xFFFFF, e->newb[i]);
    if (UNLIKELY(krp_on))

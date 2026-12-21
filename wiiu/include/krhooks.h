@@ -7,7 +7,8 @@
       - the block cache's table hooks (krblk.h) and the span scheduler (krsched.h, KRONOS_SCHED);
       - with KR_MEASURE=1 (wiiu/kronos.mk) the measurement tools, all off unless a frontend turns them on: the time
         ledger KRL_* / krl_* (krledger.h), the event counters krp_* (krprobe.h) and the guest profiler krprof_*
-        (krprof.h). With KR_MEASURE=0 (the player's release build) their hooks compile to nothing.
+        (krprof.h), the graphics census KRC_* (krcensus.h), the record for the replay harness KRPLAY_* (krplay.h), the F5
+        measurement KRWHY_* (krwhy.h). With KR_MEASURE=0 (the player's release build) their hooks compile to nothing.
     Other builds get stand-ins that do nothing, so the core builds and runs as upstream.
 
     This file is part of the Wii U port of Kronos (GPL-2.0-or-later, as Kronos and Yabause).
@@ -23,6 +24,9 @@
 #include "krledger.h"
 #include "krprobe.h"
 #include "krprof.h"
+#include "krcensus.h"
+#include "krplay.h"
+#include "krwhy.h"
 
 /* --- what the port adds to the core, in wiiu/core --- */
 /* scu_dma.c: SucDmaExec's copy, the fast path (kr_dma_fast) first, else Kronos's loop (generic) */
@@ -113,6 +117,23 @@ void kr_scsp_req_frame_sync(int n);
 #define KR_DSP_DIRTY() (kr_dsp_pdirty = 1)
 /* an SH-2 access to the sound side (scsp.c; the SCSP's own 68000 / DMA pass no context) */
 #define KRL_SND(ctx) do { if (ctx) krl_snd_access(); } while (0)
+/* the graphics census (krcensus.h, bench census=1): a VDP1 command-table entry walked; a CPU read of the VDP1 framebuffer */
+#define KRC_VDP1_ENTRY() do { if (UNLIKELY(krc_on)) krc_vdp1_entry(); } while (0)
+#define KRC_FB_READ(addr) do { if (UNLIKELY(krc_on)) krc_fb_read(addr); } while (0)
+/* the record for the replay harness (krplay.h), sh2core.c: a slice begins / ended; Work RAM is being written; an
+   interrupt is told to the core (before, after); the run function as a field of the record (SH2Get / SetBlockable,
+   from the two static run functions of sh2core.c) */
+#define KRPLAY_BEGIN(sh, cycles) do { if (__builtin_expect(krplay_on, 0)) krplay_begin((sh), (cycles)); } while (0)
+#define KRPLAY_END(sh) do { if (__builtin_expect(krplay_on, 0)) krplay_end(sh); } while (0)
+#define KRPLAY_RAM(start, length) do { if (__builtin_expect(krplay_on, 0)) krplay_ram((start), (length)); } while (0)
+#define KRPLAY_IRQ(sh) do { if (__builtin_expect(krplay_on, 0)) krplay_irq(sh); } while (0)
+#define KRPLAY_TOLD(sh) do { if (__builtin_expect(krplay_on, 0)) krplay_told(sh); } while (0)
+#define KRPLAY_SH2_RUNFN(blockable, standard) \
+   int SH2GetBlockable(const SH2_struct *context) { return context->SH2InterruptibleExec == (blockable); } \
+   void SH2SetBlockable(SH2_struct *context, int on) { context->SH2InterruptibleExec = on ? (blockable) : (standard); }
+/* F5 measurement (krwhy.h), memory.c: the writer of the SH2WriteNotify under way (a CPU store: its PC), then done */
+#define KRWHY_SRC(s, pc) do { if (__builtin_expect(krwhy_on, 0)) { krwhy_src = (s); krwhy_wpc = (pc); } } while (0)
+#define KRWHY_SRC_DONE() do { if (__builtin_expect(krwhy_on, 0)) krwhy_src = KRW_W_NOTIFY; } while (0)
 #else
 /* --- no measurement: the hooks do nothing --- */
 #ifndef KRONOS_NULLVID
@@ -146,6 +167,16 @@ void kr_scsp_req_frame_sync(int n);
 #define krp_scu_int(id, vec) ((void)0)
 #define krp_vdp1_cmd(t, cyc) ((void)0)
 #define krp_vdp1_walk() ((void)0)
+#define KRC_VDP1_ENTRY() ((void)0)
+#define KRC_FB_READ(addr) ((void)0)
+#define KRPLAY_BEGIN(sh, cycles) ((void)0)
+#define KRPLAY_END(sh) ((void)0)
+#define KRPLAY_RAM(start, length) ((void)0)
+#define KRPLAY_IRQ(sh) ((void)0)
+#define KRPLAY_TOLD(sh) ((void)0)
+#define KRPLAY_SH2_RUNFN(blockable, standard)
+#define KRWHY_SRC(s, pc) ((void)0)
+#define KRWHY_SRC_DONE() ((void)0)
 #endif
 
 #ifdef KRONOS_SH2BLK

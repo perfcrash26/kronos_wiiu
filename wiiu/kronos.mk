@@ -34,7 +34,8 @@ INCLUDE_DIRS += $(WIIU_DIR)/measure
 ifeq ($(KR_MEASURE),1)
 	SOURCES_C += $(WIIU_DIR)/measure/krledger.c $(WIIU_DIR)/measure/krprobe.c $(WIIU_DIR)/measure/krprof.c \
 		     $(WIIU_DIR)/measure/krcensus.c $(WIIU_DIR)/measure/krflow.c \
-		     $(WIIU_DIR)/measure/krlock.c $(WIIU_DIR)/measure/krwhy.c
+		     $(WIIU_DIR)/measure/krlock.c $(WIIU_DIR)/measure/krplay.c $(WIIU_DIR)/measure/krwhy.c \
+		     $(WIIU_DIR)/measure/krprog.c
 endif
 # the port's additions to the core (wiiu/include/krhooks.h): SCU DMA fast path, sound-map entries, state extras
 SOURCES_C += $(WIIU_DIR)/core/scu_dma.c $(WIIU_DIR)/core/scsp_map.c $(WIIU_DIR)/core/state_extra.c

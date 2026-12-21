@@ -994,8 +994,10 @@ LOG("Unhandled SH2 Long R %x %d\n", addr,(addr >> 29));
 void FASTCALL DMAMappedMemoryWriteByte(u32 addr, u8 val)
 {
   if (UNLIKELY(krp_on)) krp_mem(NULL, addr, 1, 1);   /* Wii U port: event counters */
+  KRWHY_SRC(KRW_W_DMA, 0);   /* Wii U port: F5 measurement, the writer */
   SH2WriteNotify(MSH2, addr, 1);
   SH2WriteNotify(SSH2, addr, 1);
+  KRWHY_SRC_DONE();
     WriteByteList[(addr >> 16) & 0xFFF](NULL, *(MemoryBuffer[(addr >> 16) & 0xFFF]), addr, val);
 }
 
@@ -1019,7 +1021,9 @@ static void SH2MappedMemoryWriteByteBody(SH2_struct *context, u32 addr, u8 val)
   if (UNLIKELY(krp_on)) krp_mem(context, addr, 1, 1);   /* Wii U port: event counters */
    int id = addr >> 29;
    if (context == NULL) id =1;
+   KRWHY_SRC(context ? (context->isslave ? KRW_W_CPU1 : KRW_W_CPU0) : KRW_W_DMA, context ? context->regs.PC : 0);   /* Wii U port: F5 measurement */
    SH2WriteNotify(context, addr, 1);
+   KRWHY_SRC_DONE();
    switch (id)
    {
       case 0x1:
@@ -1080,8 +1084,10 @@ LOG("Unhandled Byte W %x\n", addr);
 void FASTCALL DMAMappedMemoryWriteWord(u32 addr, u16 val)
 {
   if (UNLIKELY(krp_on)) krp_mem(NULL, addr, 2, 1);   /* Wii U port: event counters */
+  KRWHY_SRC(KRW_W_DMA, 0);   /* Wii U port: F5 measurement, the writer */
   SH2WriteNotify(MSH2, addr, 2);
   SH2WriteNotify(SSH2, addr, 2);
+  KRWHY_SRC_DONE();
   WriteWordList[(addr >> 16) & 0xFFF](NULL, *(MemoryBuffer[(addr >> 16) & 0xFFF]), addr, val);
 }
 
@@ -1105,7 +1111,9 @@ static void SH2MappedMemoryWriteWordBody(SH2_struct *context, u32 addr, u16 val)
   if (UNLIKELY(krp_on)) krp_mem(context, addr, 2, 1);   /* Wii U port: event counters */
    int id = addr >> 29;
    if (context == NULL) id =1;
+   KRWHY_SRC(context ? (context->isslave ? KRW_W_CPU1 : KRW_W_CPU0) : KRW_W_DMA, context ? context->regs.PC : 0);   /* Wii U port: F5 measurement */
    SH2WriteNotify(context, addr, 2);
+   KRWHY_SRC_DONE();
    switch (id)
    {
       case 0x1:
@@ -1168,8 +1176,10 @@ LOG("Unhandled Word W %x\n", addr);
 void FASTCALL DMAMappedMemoryWriteLong(u32 addr, u32 val)
 {
   if (UNLIKELY(krp_on)) krp_mem(NULL, addr, 4, 1);   /* Wii U port: event counters */
+  KRWHY_SRC(KRW_W_DMA, 0);   /* Wii U port: F5 measurement, the writer */
   SH2WriteNotify(MSH2, addr, 4);
   SH2WriteNotify(SSH2, addr, 4);
+  KRWHY_SRC_DONE();
   WriteLongList[(addr >> 16) & 0xFFF](NULL, *(MemoryBuffer[(addr >> 16) & 0xFFF]), addr, val);
 }
 
@@ -1193,7 +1203,9 @@ static void SH2MappedMemoryWriteLongBody(SH2_struct *context, u32 addr, u32 val)
   if (UNLIKELY(krp_on)) krp_mem(context, addr, 4, 1);   /* Wii U port: event counters */
    int id = addr >> 29;
    if (context == NULL) id =1;
+   KRWHY_SRC(context ? (context->isslave ? KRW_W_CPU1 : KRW_W_CPU0) : KRW_W_DMA, context ? context->regs.PC : 0);   /* Wii U port: F5 measurement */
    SH2WriteNotify(context, addr, 4);
+   KRWHY_SRC_DONE();
    switch (id)
    {
       case 0x1:
