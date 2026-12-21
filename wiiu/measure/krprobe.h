@@ -28,6 +28,9 @@ struct SH2_struct_s;
 void krp_slice(uint32_t n);
 /* memory.c: an access through the C memory functions (ctx NULL: DMA / no CPU) */
 void krp_mem(const void *ctx, uint32_t addr, int size, int write);
+/* those accesses by the SH-2s so far: plain memory (Work RAM, BIOS), on-chip register reads, and everything else
+   (devices, on-chip writes, cache, cartridge); for the replay trials of krreplay.h */
+void krp_mem_kinds(uint64_t *plain, uint64_t *onchip_rd, uint64_t *device);
 /* sh2core.c: SH2EvaluateInterrupt raised intPriority (src: KRP_IS_*); sh2int.c: the CPU takes it */
 enum { KRP_IS_NMI, KRP_IS_IRL, KRP_IS_DIVU, KRP_IS_DMAC0, KRP_IS_DMAC1, KRP_IS_WDT, KRP_IS_FRT_ICI, KRP_IS_FRT_OCIA,
        KRP_IS_FRT_OVI, KRP_IS_N };

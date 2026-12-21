@@ -20,7 +20,8 @@ FLAGS += -DKRONOS_NULLVID
 INCLUDE_DIRS := $(WIIU_DIR)/include $(INCLUDE_DIRS)
 SOURCES_C += $(SOURCE_DIR)/core/video/opengl/common/src/vidshared.c
 # the measurement (wiiu/measure): the emulation-thread time ledger (krledger.h, krl_on), the event counters
-# (krprobe.h, krp_on), the guest profiler (krprof.h, krprof_on), all off unless the frontend turns them on.
+# (krprobe.h, krp_on), the guest profiler (krprof.h, krprof_on), the graphics census (krcensus.h, krc_on), all off
+# unless the frontend turns them on.
 # KR_MEASURE=1 (the default: kronos_bench, the x86 tools, the "diag" player) builds them in; KR_MEASURE=0 leaves them
 # out: their hooks compile to nothing, krl_on / krp_on / krprof_on are the constant 0, generated code has no profile
 # stores. KR_RELEASE=1 (the release player, wiiu/player/Makefile) sets KR_MEASURE=0.
@@ -31,7 +32,9 @@ KR_MEASURE ?= 1
 FLAGS += -DKR_MEASURE=$(KR_MEASURE)
 INCLUDE_DIRS += $(WIIU_DIR)/measure
 ifeq ($(KR_MEASURE),1)
-	SOURCES_C += $(WIIU_DIR)/measure/krledger.c $(WIIU_DIR)/measure/krprobe.c $(WIIU_DIR)/measure/krprof.c
+	SOURCES_C += $(WIIU_DIR)/measure/krledger.c $(WIIU_DIR)/measure/krprobe.c $(WIIU_DIR)/measure/krprof.c \
+		     $(WIIU_DIR)/measure/krcensus.c $(WIIU_DIR)/measure/krflow.c \
+		     $(WIIU_DIR)/measure/krlock.c $(WIIU_DIR)/measure/krwhy.c
 endif
 # the port's additions to the core (wiiu/include/krhooks.h): SCU DMA fast path, sound-map entries, state extras
 SOURCES_C += $(WIIU_DIR)/core/scu_dma.c $(WIIU_DIR)/core/scsp_map.c $(WIIU_DIR)/core/state_extra.c

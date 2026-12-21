@@ -358,6 +358,22 @@ static void ep_mem_write(int src, uint32_t addr, int size, uint64_t t)
 	}
 }
 
+void krp_mem_kinds(uint64_t *plain, uint64_t *onchip_rd, uint64_t *device)
+{
+	int s, r, w;
+	*plain = *onchip_rd = *device = 0;
+	for (s = 0; s < 2; s++)
+		for (r = 0; r < RG_N; r++)
+			for (w = 0; w < 2; w++) {
+				if (r == RG_HWRAM || r == RG_LWRAM || r == RG_BIOS)
+					*plain += acc[s][r][w];
+				else if (r == RG_ONCHIP && !w)
+					*onchip_rd += acc[s][r][w];
+				else
+					*device += acc[s][r][w];
+			}
+}
+
 void krp_mem(const void *ctx, uint32_t addr, int size, int write)
 {
 	const SH2_struct *sh = (const SH2_struct *)ctx;
@@ -781,19 +797,17 @@ static void line_buckets(char *s, unsigned size, const uint64_t *b, double per)
 		len += snprintf(s + len, size - len, "%s%s:%.2f", i ? "," : "", bname[i], (double)b[i] / per);
 }
 
-void krp_report(const char *L, unsigned frames, void (*out)(const char *))
+typedef void (*krp_out)(const char *);
+
+/* krp_report: interrupts raised, taken, SCU sources */
+static void rep_ints(const char *L, double F, krp_out out)
 {
-	const double F = frames ? (double)frames : 1.0;
 	static const char *const isname[KRP_IS_N] = { "nmi", "irl", "divu", "dmac0", "dmac1", "wdt", "frt_ici",
 		"frt_ocia", "frt_ovi" };
 	char s[700];
-	int c, i, k;
+	int c, i;
 	unsigned len;
 
-	if (krppc_probe_fold)
-		krppc_probe_fold();
-	outf(out, "PROBE %s clk frames=%u slices=%.1f/f cyc_m=%.0f/f cyc_s=%.0f/f (block-run cycles, core 10)", L, frames,
-	     (double)slices / F, (double)cpu_cyc[0] / F, (double)cpu_cyc[1] / F);
 	/* interrupts */
 	for (c = 0; c < 2; c++) {
 		len = 0;
@@ -822,6 +836,13 @@ void krp_report(const char *L, unsigned frames, void (*out)(const char *))
 			     t->nreq ? (double)t->sreq / (double)t->nreq : 0.0, (unsigned long long)t->mreq,
 			     (double)t->sraise / (double)t->n, (unsigned long long)t->mraise, b);
 		}
+}
+
+/* krp_report: reads and writes of the pages of the other CPU */
+static void rep_cross(const char *L, double F, krp_out out)
+{
+	int c, i;
+
 	/* cross-CPU pages */
 	{
 		static const char *wn[3] = { "m", "s", "dma" };
@@ -848,6 +869,13 @@ void krp_report(const char *L, unsigned frames, void (*out)(const char *))
 			     c ? "s" : "m", c ? "m" : "s", (double)tot / F, (double)xw_neg[c] / F, b);
 		}
 	}
+}
+
+/* krp_report: the scheduler: watch set, exchanges, quanta */
+static void rep_sched(const char *L, unsigned frames, double F, krp_out out)
+{
+	int c, i;
+
 	/* the scheduler: watch-set coverage, out-of-order exchanges, quanta */
 	{
 		int np[2] = { 0, 0 }, nl[2] = { 0, 0 };
@@ -905,6 +933,15 @@ void krp_report(const char *L, unsigned frames, void (*out)(const char *))
 			outf(out, "PROBE %s regw other=%u%s", L, (unsigned)rw_other, rb);
 		}
 	}
+}
+
+/* krp_report: memory through C and inline, VDP1 */
+static void rep_mem(const char *L, double F, krp_out out)
+{
+	char s[700];
+	int c, i;
+	unsigned len;
+
 	/* memory through C, per source and region */
 	for (c = 0; c < 3; c++) {
 		static const char *sn[3] = { "m", "s", "dma" };
@@ -940,10 +977,13 @@ void krp_report(const char *L, unsigned frames, void (*out)(const char *))
 		outf(out, "PROBE %s vdp1 walks=%.1f/f cmds=%.1f/f cyc_per_cmd=%.1f (type=cmds/f/cycles per cmd;16=skip)%s",
 		     L, (double)v1walks / F, (double)n / F, n ? (double)cy / (double)n : 0.0, s);
 	}
-	if (!bt) {
-		krp_reset();
-		return;
-	}
+}
+
+/* krp_report: busy-wait loops */
+static void rep_loops(const char *L, double F, krp_out out)
+{
+	int i, k;
+
 	/* loops, by cycles in the loop */
 	{
 		uint64_t *idx[64];
@@ -994,6 +1034,13 @@ void krp_report(const char *L, unsigned frames, void (*out)(const char *))
 			     (double)b->icyc / F, wa[0] ? wa : "-", ca);
 		}
 	}
+}
+
+/* krp_report: blocks by cycles and by PowerPC instructions */
+static void rep_blocks(const char *L, double F, krp_out out)
+{
+	int k;
+
 	/* blocks: by cycles (core 10) and by PowerPC instructions (core 12 x86) */
 	{
 		static uint64_t *idx[BT_N];
@@ -1061,7 +1108,14 @@ void krp_report(const char *L, unsigned frames, void (*out)(const char *))
 			}
 		}
 	}
+}
+
 #ifdef KRONOS_SH2PPC
+/* krp_report: the cost of the recompiler by kind of SH-2 instruction */
+static void rep_jit(const char *L, double F, krp_out out)
+{
+	int i, k;
+
 	/* recompiler cost by category of SH-2 instruction */
 	{
 		uint64_t cs[KC_N] = { 0 }, co[KC_N] = { 0 }, cst[KC_N] = { 0 }, cc[KC_N] = { 0 }, tsh2 = 0;
@@ -1104,6 +1158,29 @@ void krp_report(const char *L, unsigned frames, void (*out)(const char *))
 			}
 		}
 	}
+}
+
+#endif
+void krp_report(const char *L, unsigned frames, void (*out)(const char *))
+{
+	const double F = frames ? (double)frames : 1.0;
+
+	if (krppc_probe_fold)
+		krppc_probe_fold();
+	outf(out, "PROBE %s clk frames=%u slices=%.1f/f cyc_m=%.0f/f cyc_s=%.0f/f (block-run cycles, core 10)", L, frames,
+	     (double)slices / F, (double)cpu_cyc[0] / F, (double)cpu_cyc[1] / F);
+	rep_ints(L, F, out);
+	rep_cross(L, F, out);
+	rep_sched(L, frames, F, out);
+	rep_mem(L, F, out);
+	if (!bt) {
+		krp_reset();
+		return;
+	}
+	rep_loops(L, F, out);
+	rep_blocks(L, F, out);
+#ifdef KRONOS_SH2PPC
+	rep_jit(L, F, out);
 #endif
 	krp_reset();
 }

@@ -295,6 +295,108 @@ static void site_add(uint32_t site_addr, int col)
 	tb_add(owner, col == 2 ? TB_CGEN : TB_STUB);
 }
 
+/* krprof_sample: pc in generated code (a stub: by its call site, the entry / exit stubs: the dispatcher) */
+static inline void sample_gen(uint32_t pc, uint32_t lr, uint32_t sp, uint32_t lo, uint32_t hi, int who, uint32_t gkey,
+			      int ingen)
+{
+	int ok = 1;
+	const uint32_t w = (pc - map_base) >> 2;
+	if (w < map_stub_words) {
+		if (w >= stubs[KRPS_CALL] && w < stubs[KRPS_END] && ingen) {
+			const int mem = w >= stubs[KRPS_MEM];
+			uint32_t site = lr;
+			if (!in_cc(lr) || ((lr - map_base) >> 2) < map_stub_words)
+				site = rd32(sp + (mem ? GEN_FRAME_T1 : GEN_FRAME_T0), lo, hi, &ok);
+			n_stub++;
+			if (ok)
+				site_add(site, 1);
+		} else {
+			n_stubx++;	/* entry / exit stub: the dispatcher's side */
+			if (who)
+				tb_add(gkey, TB_DISP);
+		}
+		return;
+	}
+	{
+		uint16_t meta;
+		const uint32_t owner = word_owner(w, &meta);
+		tg_ent *e;
+		n_gen++;
+		if (!owner) {
+			n_unmapped++;
+			return;
+		}
+		if ((e = tg_get(owner, meta)))
+			e->c[0]++;
+		tb_add(owner, TB_GEN);
+		if (ingen) {
+			uint16_t m2;
+			if (word_owner(krprof_blk, &m2) == owner)
+				n_mark_agree++;
+			else
+				n_mark_differ++;
+		}
+	}
+}
+
+/* krprof_sample: pc in C or system code: the chain of return addresses up to generated code (C it called) or a few
+   frames */
+static inline void sample_c(uint32_t pc, uint32_t lr, uint32_t sp, uint32_t lo, uint32_t hi, int who, uint32_t gkey,
+			    uint32_t outer, uint32_t inner, int ingen)
+{
+	int ok = 1;
+	uint32_t a[TC_A], gsp = krprof_gen_sp, stubret = 0, f = sp, kind = 0;
+	int na = 0, k;
+	a[na++] = pc & ~3u;
+	if (lr != pc && !in_cc(lr) && lr >= 0x01000000u && lr < 0x10000000u)
+		a[na++] = lr & ~3u;
+	if (ingen && gsp && sp == gsp && in_cc(lr))
+		stubret = lr;	/* a C function without a frame (yet), called by a stub */
+	else
+		for (k = 0; k < 16; k++) {
+			const uint32_t next = rd32(f, lo, hi, &ok);
+			uint32_t ret;
+			if (!ok || next <= f)
+				break;
+			ret = rd32(next + 4, lo, hi, &ok);
+			if (!ok)
+				break;
+			if (ingen && next == gsp) {
+				stubret = ret;
+				break;
+			}
+			if (in_cc(ret))
+				break;	/* generated code without the profile's frame record: give up */
+			if (na < TC_A)
+				a[na++] = ret & ~3u;
+			f = next;
+		}
+	if (stubret && in_cc(stubret)) {
+		const uint32_t sw = (stubret - map_base) >> 2;
+		uint32_t site = 0;
+		if (sw >= stubs[KRPS_CALL] && sw < stubs[KRPS_MEM])
+			site = rd32(gsp + GEN_FRAME_T0, lo, hi, &ok);
+		else if (sw >= stubs[KRPS_MEM] && sw < stubs[KRPS_END])
+			site = rd32(gsp + GEN_FRAME_T1, lo, hi, &ok);
+		n_cgen++;
+		if (site && ok) {
+			uint16_t meta = 0;
+			if (in_cc(site) && ((site - map_base) >> 2) > map_stub_words)
+				word_owner(((site - map_base) >> 2) - 1, &meta);
+			kind = meta;
+			site_add(site, 2);
+		} else
+			n_cgen_nosite++;
+		tc_add(1u | (uint32_t)who << 2 | outer << 4 | inner << 10 | kind << 16, a, na);
+		return;
+	}
+	n_out++;
+	if (who)
+		tb_add(gkey, TB_DISP);
+	tc_add(2u | (uint32_t)who << 2 | outer << 4 | inner << 10 | (last_cause & 0xFF) << 16 | (ingen ? 1u << 24 : 0),
+	       a, na);
+}
+
 void krprof_sample(uint32_t pc, uint32_t lr, uint32_t sp, uint32_t lo, uint32_t hi, int ctx_emu)
 {
 	const SH2_struct *sh = (const SH2_struct *)krl_cur_sh2;
@@ -303,7 +405,6 @@ void krprof_sample(uint32_t pc, uint32_t lr, uint32_t sp, uint32_t lo, uint32_t 
 	const uint32_t gkey = sh ? ((sh->regs.PC & ~1u) | cpu) : 0;
 	const uint32_t outer = krl_phase_outer & 63, inner = krl_phase & 63;
 	const int ingen = krprof_in_gen != 0;
-	int ok = 1;
 	if (!win_on)
 		return;
 	n_all++;
@@ -329,98 +430,10 @@ void krprof_sample(uint32_t pc, uint32_t lr, uint32_t sp, uint32_t lo, uint32_t 
 	}
 	n_stack++;
 	if (in_cc(pc)) {
-		const uint32_t w = (pc - map_base) >> 2;
-		if (w < map_stub_words) {
-			if (w >= stubs[KRPS_CALL] && w < stubs[KRPS_END] && ingen) {
-				const int mem = w >= stubs[KRPS_MEM];
-				uint32_t site = lr;
-				if (!in_cc(lr) || ((lr - map_base) >> 2) < map_stub_words)
-					site = rd32(sp + (mem ? GEN_FRAME_T1 : GEN_FRAME_T0), lo, hi, &ok);
-				n_stub++;
-				if (ok)
-					site_add(site, 1);
-			} else {
-				n_stubx++;	/* entry / exit stub: the dispatcher's side */
-				if (who)
-					tb_add(gkey, TB_DISP);
-			}
-			return;
-		}
-		{
-			uint16_t meta;
-			const uint32_t owner = word_owner(w, &meta);
-			tg_ent *e;
-			n_gen++;
-			if (!owner) {
-				n_unmapped++;
-				return;
-			}
-			if ((e = tg_get(owner, meta)))
-				e->c[0]++;
-			tb_add(owner, TB_GEN);
-			if (ingen) {
-				uint16_t m2;
-				if (word_owner(krprof_blk, &m2) == owner)
-					n_mark_agree++;
-				else
-					n_mark_differ++;
-			}
-		}
+		sample_gen(pc, lr, sp, lo, hi, who, gkey, ingen);
 		return;
 	}
-	/* C or system code: the chain of return addresses up to generated code (C it called) or a few frames */
-	{
-		uint32_t a[TC_A], gsp = krprof_gen_sp, stubret = 0, f = sp, kind = 0;
-		int na = 0, k;
-		a[na++] = pc & ~3u;
-		if (lr != pc && !in_cc(lr) && lr >= 0x01000000u && lr < 0x10000000u)
-			a[na++] = lr & ~3u;
-		if (ingen && gsp && sp == gsp && in_cc(lr))
-			stubret = lr;	/* a C function without a frame (yet), called by a stub */
-		else
-			for (k = 0; k < 16; k++) {
-				const uint32_t next = rd32(f, lo, hi, &ok);
-				uint32_t ret;
-				if (!ok || next <= f)
-					break;
-				ret = rd32(next + 4, lo, hi, &ok);
-				if (!ok)
-					break;
-				if (ingen && next == gsp) {
-					stubret = ret;
-					break;
-				}
-				if (in_cc(ret))
-					break;	/* generated code without the profile's frame record: give up */
-				if (na < TC_A)
-					a[na++] = ret & ~3u;
-				f = next;
-			}
-		if (stubret && in_cc(stubret)) {
-			const uint32_t sw = (stubret - map_base) >> 2;
-			uint32_t site = 0;
-			if (sw >= stubs[KRPS_CALL] && sw < stubs[KRPS_MEM])
-				site = rd32(gsp + GEN_FRAME_T0, lo, hi, &ok);
-			else if (sw >= stubs[KRPS_MEM] && sw < stubs[KRPS_END])
-				site = rd32(gsp + GEN_FRAME_T1, lo, hi, &ok);
-			n_cgen++;
-			if (site && ok) {
-				uint16_t meta = 0;
-				if (in_cc(site) && ((site - map_base) >> 2) > map_stub_words)
-					word_owner(((site - map_base) >> 2) - 1, &meta);
-				kind = meta;
-				site_add(site, 2);
-			} else
-				n_cgen_nosite++;
-			tc_add(1u | (uint32_t)who << 2 | outer << 4 | inner << 10 | kind << 16, a, na);
-			return;
-		}
-		n_out++;
-		if (who)
-			tb_add(gkey, TB_DISP);
-		tc_add(2u | (uint32_t)who << 2 | outer << 4 | inner << 10 | (last_cause & 0xFF) << 16 | (ingen ? 1u << 24 : 0),
-		       a, na);
-	}
+	sample_c(pc, lr, sp, lo, hi, who, gkey, outer, inner, ingen);
 }
 
 /* ---- dispatcher: quanta, busy-wait loops, exits ---- */
@@ -633,14 +646,10 @@ static int tb_total_cmp(const void *x, const void *y)
 	return ta < tbb ? 1 : ta > tbb ? -1 : 0;
 }
 
-void krprof_dump(FILE *f, const char *label, int frames, void (*line)(const char *))
+/* krprof_dump: the header, map, ledger and guest-instruction lines */
+static void dump_head(FILE *f, const char *label, int frames, double tpm)
 {
-	static const tb_ent *order[TB_N];
-	char l[300];
-	int i, j, no = 0;
-	const double tpm = (double)krl_ticks_per_ms();
-	if (!f)
-		return;
+	int i;
 	fprintf(f, "PROF hdr label=%s frames=%d hz=%d wall_ms=%.1f n=%u ctxemu=%u stack=%u foreign=%u gen=%u stub=%u stubx=%u "
 		"cgen=%u cgen_nosite=%u out=%u unmapped=%u mark_agree=%u mark_differ=%u who=%u/%u/%u\n",
 		label, frames, win_hz, (double)(win_t1 - win_t0) / tpm, n_all, n_ctxemu, n_stack, n_foreign, n_gen, n_stub,
@@ -660,8 +669,13 @@ void krprof_dump(FILE *f, const char *label, int frames, void (*line)(const char
 	/* guest instructions in the window per CPU (block entries x instructions, minus mid-block exits) */
 	fprintf(f, "PROF gi m=%u s=%u fix_m=%u fix_s=%u\n", (unsigned)(gi_t1[0] - gi_t0[0] - gi_fix[0]),
 		(unsigned)(gi_t1[1] - gi_t0[1] - gi_fix[1]), (unsigned)gi_fix[0], (unsigned)gi_fix[1]);
-	/* each sampled block's code from its newest record (words emitted, words outside the shared exit /
-	   slow-path code (tag != stub), SH-2 instructions): the static expansion ratio, sample-weighted offline */
+}
+
+/* krprof_dump: each sampled block's code from its newest record (words emitted, words outside the shared exit /
+   slow-path code (tag != stub), SH-2 instructions): the static expansion ratio, sample-weighted offline */
+static void dump_block_sizes(void)
+{
+	int i;
 	if (recs && map_meta)
 		for (i = 0; i < (int)nrec; i++) {
 			tb_ent *e = tb_find(recs[i].owner);
@@ -674,6 +688,13 @@ void krprof_dump(FILE *f, const char *label, int frames, void (*line)(const char
 			e->hwords = hw;
 			e->ninsn = recs[i].ninsn;
 		}
+}
+
+/* krprof_dump: the tables (phases, exits, dispatcher causes, generated code, blocks, C chains, loops, DSP); the
+   blocks listed in order[], their number the return value */
+static int dump_tables(FILE *f, double tpm, const tb_ent **order)
+{
+	int i, j, no = 0;
 	for (i = 0; i < 64; i++)
 		for (j = 0; j < 64; j++)
 			if (ph[i][j])
@@ -722,7 +743,14 @@ void krprof_dump(FILE *f, const char *label, int frames, void (*line)(const char
 			fprintf(f, "PROF d %08x %x %u %u %.3f %u %u %u\n", (unsigned)td[i].hash, (unsigned)td[i].pc0,
 				(unsigned)td[i].nz, (unsigned)td[i].calls, (double)td[i].ticks / tpm, (unsigned)td[i].steps,
 				(unsigned)td[i].turns, (unsigned)td[i].loads);
-	/* the SH-2 code of the 80 blocks with the most samples (offline: loop shapes, poll addresses, classes) */
+	return no;
+}
+
+/* krprof_dump: the SH-2 code of the 80 blocks with the most samples (offline: loop shapes, poll addresses, classes) */
+static void dump_code(FILE *f, const tb_ent **order, int no)
+{
+	char l[300];
+	int i, j;
 	qsort(order, no, sizeof(order[0]), tb_total_cmp);
 	for (i = 0; i < no && i < 80; i++) {
 		const uint32_t pc = order[i]->key & 0x7FFFFFFEu;
@@ -734,21 +762,40 @@ void krprof_dump(FILE *f, const char *label, int frames, void (*line)(const char
 			n += snprintf(l + n, sizeof(l) - n, " %04x", (unsigned)DMAMappedMemoryReadWord(pc + 2 * j));
 		fprintf(f, "%s\n", l);
 	}
+}
+
+/* krprof_dump: the summary lines to the log */
+static void dump_lines(const char *label, void (*line)(const char *), double tpm)
+{
+	char l[300];
+	snprintf(l, sizeof(l), "PROF %s n=%u stack=%u foreign=%u gen=%u stub=%u cgen=%u out=%u unmapped=%u mark=%u/%u "
+		 "wall_ms=%.0f", label, n_all, n_stack, n_foreign, n_gen, n_stub, n_cgen, n_out, n_unmapped, n_mark_agree,
+		 n_mark_differ, (double)(win_t1 - win_t0) / tpm);
+	line(l);
+	snprintf(l, sizeof(l), "PROF %s exits test=%u/%u pchg=%u dead=%u htest=%u/%u link=%u delay=%u rtstail=%u dyn=%u lasth=%u none=%u/%u",
+		 label, (unsigned)x_cnt[KRX_TEST][0], (unsigned)x_cnt[KRX_TEST][1], (unsigned)(x_cnt[KRX_PCHG][0] + x_cnt[KRX_PCHG][1]),
+		 (unsigned)(x_cnt[KRX_DEAD][0] + x_cnt[KRX_DEAD][1]), (unsigned)x_cnt[KRX_HTEST][0], (unsigned)x_cnt[KRX_HTEST][1],
+		 (unsigned)(x_cnt[KRX_LINK][0] + x_cnt[KRX_LINK][1]), (unsigned)(x_cnt[KRX_DELAY][0] + x_cnt[KRX_DELAY][1]),
+		 (unsigned)(x_cnt[KRX_RTSTAIL][0] + x_cnt[KRX_RTSTAIL][1]), (unsigned)(x_cnt[KRX_DYN][0] + x_cnt[KRX_DYN][1]),
+		 (unsigned)(x_cnt[KRX_LASTH][0] + x_cnt[KRX_LASTH][1]), (unsigned)x_cnt[KRX_NONE][0], (unsigned)x_cnt[KRX_NONE][1]);
+	line(l);
+	snprintf(l, sizeof(l), "PROF %s gi m=%u s=%u fix_m=%u fix_s=%u", label, (unsigned)(gi_t1[0] - gi_t0[0] - gi_fix[0]),
+		 (unsigned)(gi_t1[1] - gi_t0[1] - gi_fix[1]), (unsigned)gi_fix[0], (unsigned)gi_fix[1]);
+	line(l);
+}
+
+void krprof_dump(FILE *f, const char *label, int frames, void (*line)(const char *))
+{
+	static const tb_ent *order[TB_N];
+	int no;
+	const double tpm = (double)krl_ticks_per_ms();
+	if (!f)
+		return;
+	dump_head(f, label, frames, tpm);
+	dump_block_sizes();
+	no = dump_tables(f, tpm, order);
+	dump_code(f, order, no);
 	fprintf(f, "PROF end\n");
-	if (line) {
-		snprintf(l, sizeof(l), "PROF %s n=%u stack=%u foreign=%u gen=%u stub=%u cgen=%u out=%u unmapped=%u mark=%u/%u "
-			 "wall_ms=%.0f", label, n_all, n_stack, n_foreign, n_gen, n_stub, n_cgen, n_out, n_unmapped, n_mark_agree,
-			 n_mark_differ, (double)(win_t1 - win_t0) / tpm);
-		line(l);
-		snprintf(l, sizeof(l), "PROF %s exits test=%u/%u pchg=%u dead=%u htest=%u/%u link=%u delay=%u rtstail=%u dyn=%u lasth=%u none=%u/%u",
-			 label, (unsigned)x_cnt[KRX_TEST][0], (unsigned)x_cnt[KRX_TEST][1], (unsigned)(x_cnt[KRX_PCHG][0] + x_cnt[KRX_PCHG][1]),
-			 (unsigned)(x_cnt[KRX_DEAD][0] + x_cnt[KRX_DEAD][1]), (unsigned)x_cnt[KRX_HTEST][0], (unsigned)x_cnt[KRX_HTEST][1],
-			 (unsigned)(x_cnt[KRX_LINK][0] + x_cnt[KRX_LINK][1]), (unsigned)(x_cnt[KRX_DELAY][0] + x_cnt[KRX_DELAY][1]),
-			 (unsigned)(x_cnt[KRX_RTSTAIL][0] + x_cnt[KRX_RTSTAIL][1]), (unsigned)(x_cnt[KRX_DYN][0] + x_cnt[KRX_DYN][1]),
-			 (unsigned)(x_cnt[KRX_LASTH][0] + x_cnt[KRX_LASTH][1]), (unsigned)x_cnt[KRX_NONE][0], (unsigned)x_cnt[KRX_NONE][1]);
-		line(l);
-		snprintf(l, sizeof(l), "PROF %s gi m=%u s=%u fix_m=%u fix_s=%u", label, (unsigned)(gi_t1[0] - gi_t0[0] - gi_fix[0]),
-			 (unsigned)(gi_t1[1] - gi_t0[1] - gi_fix[1]), (unsigned)gi_fix[0], (unsigned)gi_fix[1]);
-		line(l);
-	}
+	if (line)
+		dump_lines(label, line, tpm);
 }
