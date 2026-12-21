@@ -48,6 +48,7 @@ typedef struct
    u32 pc;     /* EXIT_PC, EXIT_LINK: the PC to store; DELAY_*: regs.PC during the delay slot (static target) */
    int dni;    /* EXIT_PC, EXIT_LINK: store doNotInterrupt = 1 (the last instruction set it) */
    int k;      /* EXIT_LINK: the link record of the block (0, 1), or -1 */
+   int second; /* MEM_COLD: the second read of a mac: the first one's C may have stopped the run */
    int dyn;    /* DELAY_*, MEM_COLD: regs.PC is in memory already (a delay slot after a jump to a register) */
    int rts;    /* DELAY_*: rts: its interrupt-return tail runs after the delay slot */
    u32 addr;   /* DELAY_FETCH: the address of the delay slot */

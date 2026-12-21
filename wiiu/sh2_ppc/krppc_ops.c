@@ -68,6 +68,7 @@ static void emit_mac(int size, int n, int m)
    LD(4, m);
    J.abus_known = 0;
    emit_load(size);
+   J.cold[J.abus_src].second = 1;
    LD(5, m);
    ppc_addi(5, 5, size);
    ST(5, m);

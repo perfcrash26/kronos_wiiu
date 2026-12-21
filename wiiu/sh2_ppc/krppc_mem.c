@@ -256,6 +256,17 @@ void emit_mem_cold(const cold_rec *r)
       LDX(6, OFF_PC);
    else
       li32(6, r->pc);
+   if (r->second)
+   {
+      // the budget 0: the first read stopped the run. The stub loads the budget again, so krppc_stop is set again for it
+      int s;
+      ppc_cmpwi(RBUD, 0);
+      s = bc_fwd(BO_FALSE, BI_CR0_EQ);
+      ppc_li(0, 1);
+      ppc_lis(12, HA16(A(&krppc_stop)));
+      ppc_stb(0, 12, LO16(A(&krppc_stop)));
+      patch(s, J.P);
+   }
    jmp_abs(cc_base + (r->flag || !krppc_bus_fix ? stub_mem : stub_mem_nf)[r->store][r->size] * 4, 1);
    back = b_fwd();
    patch(back, r->ret);
