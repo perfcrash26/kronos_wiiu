@@ -65,11 +65,26 @@ void FASTCALL scsp_w_d_map(SH2_struct *c, u8 *m, u32 a, u32 d);
 /* the sound frame (scsp.c): sync with it before an access to the sound side; may it run beside this frame (1); the
    frame's end */
 #define KR_SCSP_SYNC() do { if (kr_scsp_ovl) ScspSyncFrameSlow(0); } while (0)
+/* the SCU sites that only look for a deferred sound request: no wait while the sound frame cannot raise one */
+#define KR_SCSP_SYNC_REQ() do { if (kr_scsp_ovl) { if (kr_scsp_req && !kr_scsp_reqpossible) kr_scsp_reqskip++; \
+   else ScspSyncFrameSlow(0); } } while (0)
+/* the sound side wrote MCIEB: this sound frame may raise a SOUND_REQ from now on */
+#define KR_SCSP_MCIEB_SET() (kr_scsp_reqpossible = 1)
+/* scsp_map.c: at the sound frame's start, can it raise a SOUND_REQ (MCIEB != 0); at its sync, did a skipped
+   wait miss one of its n requests (kr_scsp_reqmiss: not exact, the bench reports it) */
+void kr_scsp_req_frame_start(u32 mcieb);
+void kr_scsp_req_frame_sync(int n);
+#define KR_SCSP_REQ_FRAME_START(mcieb) kr_scsp_req_frame_start(mcieb)
+#define KR_SCSP_REQ_FRAME_SYNC(n) kr_scsp_req_frame_sync(n)
 #define KR_SCSP_FRAME_START(cycles) ScspFrameStart(cycles)
 #define KR_SCSP_FRAME_END() do { if (kr_scsp_ovl) ScspSyncFrameSlow(1); } while (0)
 #else
 #define KR_SCU_DMA_EXEC(generic, dma, time) (generic)((dma), (time))
 #define KR_SCSP_SYNC() ((void)0)
+#define KR_SCSP_SYNC_REQ() ((void)0)
+#define KR_SCSP_MCIEB_SET() ((void)0)
+#define KR_SCSP_REQ_FRAME_START(mcieb) ((void)0)
+#define KR_SCSP_REQ_FRAME_SYNC(n) ((void)0)
 #define KR_SCSP_FRAME_START(cycles) 0
 #define KR_SCSP_FRAME_END() ((void)0)
 #endif

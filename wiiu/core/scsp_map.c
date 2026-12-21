@@ -9,6 +9,25 @@
 
 int kr_scsp_sync = 1, kr_scsp_ovl;   /* the sound frame (krfast.h) */
 unsigned kr_scsp_miss;
+int kr_scsp_req = 1;   /* skip the SCU waits the sound frame cannot answer (krfast.h) */
+volatile int kr_scsp_reqpossible = 1;
+unsigned kr_scsp_reqskip, kr_scsp_reqmiss;
+static unsigned reqskip0;   /* kr_scsp_reqskip at the sound frame's start */
+
+/* the sound request check (krhooks.h KR_SCSP_REQ_FRAME_*, scsp.c ScspFrameStart / ScspSyncFrameSlow) */
+void kr_scsp_req_frame_start(u32 mcieb)
+{
+   kr_scsp_reqpossible = mcieb != 0;
+   reqskip0 = kr_scsp_reqskip;
+}
+
+void kr_scsp_req_frame_sync(int n)
+{
+   if (n > 0 && kr_scsp_reqskip != reqskip0) {
+      kr_scsp_reqmiss++;   /* a skipped wait would have seen this request: not exact */
+      kr_scsp_miss++;
+   }
+}
 
 u8 FASTCALL SoundRamReadByteMap(SH2_struct *c, u8 *m, u32 a) { KR_SCSP_SYNC(); return SoundRamReadByte(c, m, a); }
 u16 FASTCALL SoundRamReadWordMap(SH2_struct *c, u8 *m, u32 a) { KR_SCSP_SYNC(); return SoundRamReadWord(c, m, a); }

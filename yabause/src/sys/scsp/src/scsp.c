@@ -2828,10 +2828,12 @@ scsp_set_b (u32 a, u8 d)
 
     case 0x2A: // MCIEB(high byte)
       scsp.mcieb = (scsp.mcieb & 0xFF) | (d << 8);
+      KR_SCSP_MCIEB_SET();
       return;
 
     case 0x2B: // MCIEB(low byte)
       scsp.mcieb = (scsp.mcieb & 0x700) | d;
+      KR_SCSP_MCIEB_SET();
       return;
 
     case 0x2D: // MCIPD(low byte)
@@ -2954,6 +2956,7 @@ scsp_set_w (u32 a, u16 d)
     {
       int i;
       scsp.mcieb = d;
+      KR_SCSP_MCIEB_SET();
       for (i = 0; i < 11; i++)
         {
           if (scsp.mcieb & (1 << i) && scsp.mcipd & (1 << i))
@@ -5555,6 +5558,7 @@ int ScspFrameStart(unsigned long long cycles)
    if (!kr_scsp_sync || !ScuSoundReqDeferrable())
       return 0;
    ovl_sndreq = 0;
+   KR_SCSP_REQ_FRAME_START(scsp.mcieb);   /* Wii U port: can this sound frame raise a SOUND_REQ */
    ovl_stage_n = 0;
    ovl_samples = 0;
    ovl_cdda_ok = 0;
@@ -5590,6 +5594,7 @@ void ScspSyncFrameSlow(int at_end)   /* core 1: wait for the overlapped sound fr
       if (!at_end)
          KRL_TALLY(KRL_C_OVL_MIDSYNC, 1);
    }
+   KR_SCSP_REQ_FRAME_SYNC(ovl_sndreq);   /* Wii U port: a skipped wait that would have seen a request */
    kr_scsp_ovl = 0;
    for (; ovl_sndreq > 0; ovl_sndreq--)
       ScuSendSoundRequest();
