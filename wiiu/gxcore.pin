@@ -1,0 +1,5 @@
+# gxcore, the shared GX2 helper library (gxlab branch lib, lib/): the renderer builds against this commit (GX2=1).
+# wiiu/gxcore/ holds its lib/ sources at this commit (wiiu/gxcore/README.md); the build scripts use that copy.
+# GXCORE_DIR=<gxlab checkout> builds against a checkout instead: it must be at GXCORE_PIN (GXCORE_UNPINNED=1 builds
+# anyway, for gxcore work).
+GXCORE_PIN=a4994bb54f825efa243d449fecbc17d06f8da2c8
