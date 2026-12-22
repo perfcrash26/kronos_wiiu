@@ -22,7 +22,7 @@
 
 #ifdef KRPPC_SIM
 
-#define MAX_REGIONS 28   /* krprof_gi, krhot_cnt (krhot.h), the replay copies (krreplay.h) */
+#define MAX_REGIONS 32   /* krprof_gi, krhot_cnt (krhot.h), the replay copies (krreplay.h), F4L's three */
 #define MAX_FNS 0x20000
 #define FN_HASH 0x40000
 

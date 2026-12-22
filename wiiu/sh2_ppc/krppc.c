@@ -573,6 +573,9 @@ static int emit_block(krblk *b)
       if (cpi)
          emit_count_loop(b, rn, cpi, ds);
    }
+   J.poll = krppc_poll_loops && poll_loop(b, &J.poll_info);
+   if (J.poll)
+      emit_poll_entry(b);
    krppc_rc_insn_end();
    for (i = 0; i < b->n; i++)
    {

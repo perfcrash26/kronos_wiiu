@@ -52,6 +52,13 @@ extern int krppc_native_mac;   /* mac.l / mac.w as PowerPC code (default 1) */
    access of the block counts on the flag (else the run goes on: Sonic R's slave FTCSR poll left generated code on
    every iteration); krppc_count_loops: dt Rn; bf self loops run their whole iterations at once (closed form) */
 extern int krppc_bus_fix, krppc_count_loops;
+/* F4L, the closed form of poll loops (default 1; bench f4l=0 / 1, read when a block is compiled; krppc_poll.c): a
+   self-loop on T that reads one Work RAM word or FTCSR and stores nothing adds at its back branch the turns left
+   before the budget (FTCSR: before the timer's next event). krppc_poll_closed counts the closed forms taken,
+   krppc_poll_limited those the timer cut short (the tests: wiiu/tests/krppc case_f4l.c) */
+extern int krppc_poll_loops;
+extern u32 krppc_poll_closed, krppc_poll_limited;
+extern u32 krppc_poll_sum[2];   /* the turns and the cycles the closed forms skipped */
 /* The jump cache (default 1; bench jitjc=0, read when a block is compiled and when an entry is filled): jmp, jsr, braf,
    bsrf and rts look their target up in generated code, in a table per CPU of the blocks such jumps led to: entry
    KRPPC_JC_SLOT(target) = the target's PC with its mirror bits and the address of its block's code. A jump that misses

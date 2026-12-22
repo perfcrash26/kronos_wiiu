@@ -87,6 +87,8 @@ typedef struct
    u16 pmeta[BUF_WORDS];
    int prof;   /* krprof_on when the block is compiled (exit sites, block marker) */
    u32 hot;    /* block hotness (krhot.h): address of the entry counter as generated code sees it, 0: none */
+   int poll;   /* F4L: the block is a poll loop (krppc_poll_loops), its closed form at the back branch */
+   struct krppc_poll_s { u16 cnt; s16 delta[16]; int form, size, m, disp, ds; } poll_info;
 #ifdef KRPPC_SIM
    /* event counters (krprobe.h, x86 simulator): per word the SH-2 instruction kind it belongs to (0: exits and
       cold code), 0x8000 on the first word of each instruction */
@@ -329,9 +331,19 @@ int krppc_emit_branch(krblk *b, int k, u32 insn, u32 pc);
 void krppc_emit_cold(const cold_rec *r);
 int krppc_count_loop(const krblk *b, int *rn, int *ds);
 void krppc_emit_count_loop(const krblk *b, int rn, int cpi, int ds);
+/* F4L: poll loops (krppc_poll.c): the scan (read: form 1 @Rm, 2 @(R0,Rm), 3 @(disp,GBR), 4 @(disp,Rm); counters
+   and their delta per turn), the snapshot at the block's start, the closed form at its back branch */
+typedef struct krppc_poll_s krppc_poll;
+int krppc_poll_loop(const krblk *b, krppc_poll *p);
+void krppc_emit_poll_entry(const krblk *b);
+void krppc_emit_poll_closed(const krblk *b, const krppc_poll *p);
+extern u32 krppc_poll_snap[2][8];   /* per CPU: the turn's start (cycles, rows, bus flag), C, the budget's turns */
 #define emit_branch     krppc_emit_branch
 #define emit_cold       krppc_emit_cold
 #define count_loop      krppc_count_loop
 #define emit_count_loop krppc_emit_count_loop
+#define poll_loop       krppc_poll_loop
+#define emit_poll_entry krppc_emit_poll_entry
+#define emit_poll_closed krppc_emit_poll_closed
 
 #endif

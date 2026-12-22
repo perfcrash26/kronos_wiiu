@@ -30,6 +30,7 @@ void krppc_set_host(const krppc_host_ops *ops) { (void)ops; }
 #define SIM_M0CNT_BASE 0x24500000u
 #define SIM_PROF_BASE  0x24600000u   /* profiler: krprof_exit, krprof_blk, krprof_gen_sp, krprof_gi */
 #define SIM_JC_BASE    0x24707FF8u   /* krppc_jc: the two tables' low halves at both ends of a signed offset */
+#define SIM_POLL_BASE  0x24800000u   /* F4L: krppc_poll_snap, krppc_poll_closed, krppc_poll_sum (krppc_branch.c) */
 #define SIM_HOT_BASE   0x50000000u   /* block hotness: krhot_cnt, one word per pool slot (krhot.h) */
 #define SIM_CTX_BASE   0x10000000u
 
@@ -107,6 +108,9 @@ int cc_alloc(void)
    krppc_sim_region(SIM_CODEPG_BASE, sizeof(krblk_codepg), krblk_codepg, KRPPC_SIMR_BYTES);
    krppc_sim_region(SIM_STOP_BASE, 1, &krppc_stop, KRPPC_SIMR_BYTES);
    krppc_sim_region(SIM_JC_BASE, sizeof(krppc_jc), krppc_jc, KRPPC_SIMR_WORDS);
+   krppc_sim_region(SIM_POLL_BASE, sizeof(krppc_poll_snap), krppc_poll_snap, KRPPC_SIMR_WORDS);
+   krppc_sim_region(SIM_POLL_BASE + 0x100, 4, &krppc_poll_closed, KRPPC_SIMR_WORDS);
+   krppc_sim_region(SIM_POLL_BASE + 0x200, sizeof(krppc_poll_sum), krppc_poll_sum, KRPPC_SIMR_WORDS);
 #if KR_MEASURE
    krppc_sim_region(SIM_M0CNT_BASE, sizeof(m0cnt), m0cnt, KRPPC_SIMR_WORDS);
    krppc_sim_region(SIM_PROF_BASE, 4, (void *)&krprof_exit, KRPPC_SIMR_WORDS);

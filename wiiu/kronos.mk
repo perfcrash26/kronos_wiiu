@@ -73,7 +73,7 @@ SOURCES_C += $(SH2PPC_DIR)/krblk.c $(SH2PPC_DIR)/krblk_pool.c $(SH2PPC_DIR)/krbl
 SOURCES_C += $(SH2PPC_DIR)/krloop.c $(SH2PPC_DIR)/krhot.c
 # the PowerPC recompiler on the block cache (ids 12 and 13); on x86 its code runs in krppc_sim.c
 FLAGS += -DKRONOS_SH2PPC
-SOURCES_C += $(SH2PPC_DIR)/krppc.c $(SH2PPC_DIR)/krppc_mem.c $(SH2PPC_DIR)/krppc_ops.c $(SH2PPC_DIR)/krppc_branch.c
+SOURCES_C += $(SH2PPC_DIR)/krppc.c $(SH2PPC_DIR)/krppc_mem.c $(SH2PPC_DIR)/krppc_ops.c $(SH2PPC_DIR)/krppc_branch.c $(SH2PPC_DIR)/krppc_poll.c
 SOURCES_C += $(SH2PPC_DIR)/krppc_host_wiiu.c $(SH2PPC_DIR)/krppc_host_sim.c $(SH2PPC_DIR)/krppc_selftest.c
 SOURCES_C += $(SH2PPC_DIR)/krppc_kind.c $(SH2PPC_DIR)/krppc_sim.c $(SH2PPC_DIR)/krppc_meas.c
 # KRPPC_REGCHECK=1 (test builds only): the scratch-register checker of the recompiler (krppc_reg.h)

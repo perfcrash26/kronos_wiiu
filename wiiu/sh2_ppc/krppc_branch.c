@@ -294,6 +294,8 @@ int emit_branch(krblk *b, int k, u32 insn, u32 pc)
    if (!delay)
    {
       ppc_addi(RCYC, RCYC, 3);
+      if (J.poll && tgt == b->pc)
+         emit_poll_closed(b, &J.poll_info);
       end_link(tgt, 0);
    }
    else
@@ -306,6 +308,8 @@ int emit_branch(krblk *b, int k, u32 insn, u32 pc)
          branch_dyn_exit(b, nodni);
       else
       {
+         if (J.poll && tgt == b->pc && !nodni)
+            emit_poll_closed(b, &J.poll_info);
          end_link(tgt, nodni);
       }
    }
