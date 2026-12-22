@@ -45,7 +45,7 @@ static int dslot_kind(const krblk *b, int dyn)
 {
    const u16 w = b->dslot;
    const int dk = kind[w];
-   const int P = J.P, nc = J.ncold, tag = J.tag, src = J.abus_src;
+   const int P = J.P, nc = J.ncold, src = J.abus_src, known = J.abus_known;
    int c;
 
    if (b->end != b->idx + b->n + 1 || (krblk_flags[w] & KRBLK_END))
@@ -57,8 +57,8 @@ static int dslot_kind(const krblk *b, int dyn)
    c = emit_native(dk, w, 0);   /* a dry run */
    J.P = P;
    J.ncold = nc;
-   J.tag = tag;
-   J.abus_src = src;   /* (J.abus_known stays as the dry run left it) */
+   J.abus_src = src;
+   J.abus_known = known;   /* the fetch before the slot still tests the bus flag */
    memcpy(mirror, mir, sizeof(mir));
    return c ? dk : -1;
 }
@@ -68,16 +68,18 @@ static void emit_row_const(int low, u32 addr)
 {
    const u32 var = A(low ? (void *)&lastLWRamBankCol : (void *)&lastHWRamBankCol);
    const u32 row = low ? (addr >> 11) & 0x1FF : (addr >> 10) & 0x3FF;
+   const int f = rget(XF), open = rget(XC), b = rget(XB);
    int s;
 
-   ppc_lis(12, HA16(var));
-   ppc_lwz(6, 12, LO16(var));
-   ppc_cmplwi(6, row);
+   ppc_lis(f, HA16(var));
+   ppc_lwz(open, f, LO16(var));
+   ppc_cmplwi(open, row);
    s = bc_fwd(BO_TRUE, BI_CR0_EQ);
-   ppc_li(5, row);
-   ppc_stw(5, 12, LO16(var));
+   ppc_li(b, row);
+   ppc_stw(b, f, LO16(var));
    ppc_addi(RCYC, RCYC, low ? 4 : 2);
    patch(s, J.P);
+   rput3(f, open, b);
 }
 
 /* the halfword at a branch target - 2 as it is now (Work RAM, BIOS); 0x001B (sleep) elsewhere */
@@ -96,16 +98,16 @@ static u16 word_at(u32 a)
    return 0x001B;
 }
 
-/* the last instruction of b is a branch: 1 when it was compiled, 0 when its handler must run */
-int emit_branch(krblk *b, int k, u32 insn, u32 pc)
+/* the shape of a branch kind: cond (1 bt, 2 bf), a delay slot, the target in a register (dyn), a call (PR), rts, and the
+   target when it is fixed; 0 when k is not a branch */
+typedef struct { int cond, delay, dyn, call, rts; u32 tgt; } branch_shape;
+
+static int branch_shape_of(int k, u32 insn, u32 pc, branch_shape *s)
 {
-   const int m = (insn >> 8) & 15;
    const s32 d8 = (s8)(insn & 0xFF);
    s32 d12 = insn & 0xFFF;
-   int cond = 0, delay = 1, dyn = 0, call = 0, rts = 0, nt = -1, dk = -1, c, nodni, low, s;
+   int cond = 0, delay = 1, dyn = 0, call = 0, rts = 0;
    u32 tgt = 0;
-   cold_rec *r;
-   int mir_nt[MIRROR_REGS];
 
    if (d12 & 0x800)
       d12 -= 0x1000;
@@ -124,6 +126,148 @@ int emit_branch(krblk *b, int k, u32 insn, u32 pc)
    case KRK_rts: dyn = 1; rts = 1; break;
    default: return 0;
    }
+   s->cond = cond;
+   s->delay = delay;
+   s->dyn = dyn;
+   s->call = call;
+   s->rts = rts;
+   s->tgt = tgt;
+   return 1;
+}
+
+/* before the delay slot: a call's branchDepth and PR; a jump through a register: its target */
+static void branch_call_target(int k, int m, u32 pc, const branch_shape *s)
+{
+   int v, a;
+
+   if (s->call)
+   {
+      // if (interruptReturnAddress != 0) branchDepth++; PR = PC + 4
+      emit_depth_inc();
+      v = rget(XV);
+      li32(v, pc + 4);
+      put_x(v, OFF_PR);
+   }
+   if (s->dyn)
+   {
+      // the target, read before the delay slot runs; regs.PC = target - 2 while it runs
+      if (k == KRK_braf || k == KRK_bsrf)
+      {
+         v = get_r(XV, m);
+         a = rget(XA);
+         li32(a, pc + 2);
+         ppc_add(v, v, a);
+         rput(a);
+      }
+      else
+      {
+         v = k == KRK_rts ? get_x(XV, OFF_PR) : get_r(XV, m);
+         ppc_addi(v, v, -2);
+      }
+      put_x(v, OFF_PC);
+   }
+}
+
+/* the fetch of the delay slot: SH2MappedMemoryReadWord (SH2UpdateABusAccess, the open row, the word) */
+static void branch_dslot_fetch(const krblk *b, u32 pc, const branch_shape *s)
+{
+   const int dyn = s->dyn, rts = s->rts;
+   const u32 tgt = s->tgt;
+   int low, v, off, z;
+   cold_rec *r;
+
+   TAG(MEM);
+   low = b->area == KRBLK_AREA_LWRAM;
+   if (J.abus_known && J.abus_src >= 0)
+      J.cold[J.abus_src].flag = 1;   /* the fetch counts on the flag */
+   if (!J.abus_known)
+   {
+      z = rget(X0);
+      ppc_lbz(z, RCTX, OFF_ABUS);
+      ppc_cmpwi(z, 0);
+      rput(z);
+      r = cold_new(DELAY_FETCH, bc_fwd(BO_TRUE, BI_CR0_EQ));
+      r->pc = tgt - 2;
+      r->dyn = dyn;
+      r->rts = rts;
+      r->addr = pc + 2;
+      J.abus_known = 1;
+      J.abus_src = -1;
+   }
+   if (b->area != KRBLK_AREA_BIOS)   /* BIOS ROM: no open row, the word cannot change */
+   {
+      emit_row_const(low, pc + 2);
+      off = rget(XB);
+      li32(off, (pc + 2) & 0xFFFFF);
+      v = rget(XV);   /* live into DELAY_RUN */
+      ppc_lhzx(v, low ? RLW : RHW, off);
+      ppc_cmplwi(v, b->dslot);
+      rput2(v, off);
+      r = cold_new(DELAY_RUN, bc_fwd(BO_FALSE, BI_CR0_EQ));
+      r->pc = tgt - 2;
+      r->dyn = dyn;
+      r->rts = rts;
+      r->addr = pc + 2;
+   }
+}
+
+/* the delay slot (kind dk) and its cycles, then rts's interrupt-return test; returns whether it sets doNotInterrupt */
+static int branch_dslot_run(const krblk *b, int dk, const branch_shape *s)
+{
+   const int dyn = s->dyn, rts = s->rts;
+   const u32 tgt = s->tgt;
+   int c, nodni, z;
+   cold_rec *r;
+
+   J.pc_mem = dyn;
+   c = emit_native(dk, b->dslot, tgt - 2);
+   J.pc_mem = 0;
+   TAG(BODY);
+   ppc_addi(RCYC, RCYC, c);
+   nodni = sets_dni(dk);
+   if (rts)
+   {
+      TAG(TEST);
+      z = get_x(X0, OFF_IRA);
+      ppc_cmpwi(z, 0);
+      rput(z);
+      r = cold_new(RTS_TAIL, bc_fwd(BO_FALSE, BI_CR0_EQ));
+      r->dni = nodni;
+   }
+   return nodni;
+}
+
+/* a jump through a register after its delay slot: regs.PC (target - 2 unless C changed it) steps over the slot, as
+   its handler does, then the exit */
+static void branch_dyn_exit(const krblk *b, int nodni)
+{
+   int a;
+
+   TAG(STUB);
+   a = get_x(XA, OFF_PC);
+   ppc_addi(a, a, 2);
+   put_x(a, OFF_PC);
+   if (nodni)
+      store_dni();
+   MEAS_EXIT(KRX_DYN);
+   jmp_abs(cc_base + stub_exit * 4, 0);
+}
+
+/* the last instruction of b is a branch: 1 when it was compiled, 0 when its handler must run */
+int emit_branch(krblk *b, int k, u32 insn, u32 pc)
+{
+   const int m = (insn >> 8) & 15;
+   branch_shape s;
+   int cond, delay, dyn, nt = -1, dk = -1, nodni;
+   u32 tgt;
+   int mir_nt[MIRROR_REGS];
+
+   if (!branch_shape_of(k, insn, pc, &s))
+      return 0;
+   cond = s.cond;
+   delay = s.delay;
+   dyn = s.dyn;
+   tgt = s.tgt;
    if (insn == 0xAFFE)   /* SH2InfiniteLoop */
       return 0;
    if (delay && !dyn && word_at(tgt - 2) == 0x001B)
@@ -134,8 +278,7 @@ int emit_branch(krblk *b, int k, u32 insn, u32 pc)
    TAG(BODY);
    if (cond)
    {
-      LDX(9, OFF_SR);
-      ppc_andi(0, 9, 1);
+      test_t();
       nt = bc_fwd(cond == 1 ? BO_TRUE : BO_FALSE, BI_CR0_EQ);   /* bt: T == 0, bf: T == 1 fall through */
    }
    memcpy(mir_nt, mirror, sizeof(mir_nt));
@@ -147,99 +290,15 @@ int emit_branch(krblk *b, int k, u32 insn, u32 pc)
    else
    {
       ppc_addi(RCYC, RCYC, 2);
-      if (call)
-      {
-         // if (interruptReturnAddress != 0) branchDepth++; PR = PC + 4
-         LDX(0, OFF_IRA);
-         ppc_cmpwi(0, 0);
-         s = bc_fwd(BO_TRUE, BI_CR0_EQ);
-         ppc_lha(3, RCTX, OFF_BDEPTH);
-         ppc_addi(3, 3, 1);
-         ppc_sth(3, RCTX, OFF_BDEPTH);
-         patch(s, J.P);
-         li32(3, pc + 4);
-         STX(3, OFF_PR);
-      }
+      branch_call_target(k, m, pc, &s);
+      branch_dslot_fetch(b, pc, &s);
+      nodni = branch_dslot_run(b, dk, &s);
       if (dyn)
-      {
-         // the target, read before the delay slot runs; regs.PC = target - 2 while it runs
-         if (k == KRK_braf || k == KRK_bsrf)
-         {
-            LD(3, m);
-            li32(4, pc + 2);
-            ppc_add(3, 3, 4);
-         }
-         else
-         {
-            if (k == KRK_rts)
-               LDX(3, OFF_PR);
-            else
-               LD(3, m);
-            ppc_addi(3, 3, -2);
-         }
-         STX(3, OFF_PC);
-      }
-      // the fetch: SH2MappedMemoryReadWord (SH2UpdateABusAccess, the open row, the word)
-      TAG(MEM);
-      low = b->area == KRBLK_AREA_LWRAM;
-      if (J.abus_known && J.abus_src >= 0)
-         J.cold[J.abus_src].flag = 1;   /* the fetch counts on the flag */
-      if (!J.abus_known)
-      {
-         ppc_lbz(0, RCTX, OFF_ABUS);
-         ppc_cmpwi(0, 0);
-         r = cold_new(DELAY_FETCH, bc_fwd(BO_TRUE, BI_CR0_EQ));
-         r->pc = tgt - 2;
-         r->dyn = dyn;
-         r->rts = rts;
-         r->addr = pc + 2;
-         J.abus_known = 1;
-         J.abus_src = -1;
-      }
-      if (b->area != KRBLK_AREA_BIOS)   /* BIOS ROM: no open row, the word cannot change */
-      {
-         emit_row_const(low, pc + 2);
-         li32(5, (pc + 2) & 0xFFFFF);
-         ppc_lhzx(3, low ? RLW : RHW, 5);
-         ppc_cmplwi(3, b->dslot);
-         r = cold_new(DELAY_RUN, bc_fwd(BO_FALSE, BI_CR0_EQ));
-         r->pc = tgt - 2;
-         r->dyn = dyn;
-         r->rts = rts;
-         r->addr = pc + 2;
-      }
-      // the delay slot
-      J.pc_mem = dyn;
-      c = emit_native(dk, b->dslot, tgt - 2);
-      J.pc_mem = 0;
-      TAG(BODY);
-      ppc_addi(RCYC, RCYC, c);
-      nodni = sets_dni(dk);
-      if (rts)
-      {
-         TAG(TEST);
-         LDX(0, OFF_IRA);
-         ppc_cmpwi(0, 0);
-         r = cold_new(RTS_TAIL, bc_fwd(BO_FALSE, BI_CR0_EQ));
-         r->dni = nodni;
-      }
-      if (dyn)
-      {
-         // regs.PC (target - 2 unless C changed it) steps over the delay slot, as its handler does
-         TAG(STUB);
-         LDX(4, OFF_PC);
-         ppc_addi(4, 4, 2);
-         STX(4, OFF_PC);
-         if (nodni)
-         {
-            ppc_li(0, 1);
-            ppc_stb(0, RCTX, OFF_DNI);
-         }
-         prof_exit(KRX_DYN);
-         jmp_abs(cc_base + stub_exit * 4, 0);
-      }
+         branch_dyn_exit(b, nodni);
       else
+      {
          end_link(tgt, nodni);
+      }
    }
    if (cond)
    {
@@ -254,9 +313,11 @@ int emit_branch(krblk *b, int k, u32 insn, u32 pc)
 
 void emit_cold(const cold_rec *r)
 {
+   int v, a, b, p;
+
    patch(r->site, J.P);
    mirror_reset();
-   J.pcur = r->pmeta;
+   MEAS_COLD(r);
    switch (r->type)
    {
    case MEM_COLD:
@@ -264,42 +325,50 @@ void emit_cold(const cold_rec *r)
       break;
    case EXIT_PC:
       TAG(STUB);
-      prof_exit(r->pcause);
+      MEAS_EXIT(r->pcause);
       exit_pc(r->pc, r->dni);
       break;
    case EXIT_MEM:
       TAG(STUB);
-      prof_exit(r->pcause);
+      MEAS_EXIT(r->pcause);
       jmp_abs(cc_base + stub_exit * 4, 0);
       break;
    case EXIT_LINK:
       TAG(STUB);
-      prof_exit(r->pcause);
-      li32(3, link_rec(r->k));
-      li32(4, r->pc);
-      STX(4, OFF_PC);
+      MEAS_EXIT(r->pcause);
+      v = rget(XV);   /* the link record, what the run returns */
+      li32(v, link_rec(r->k));
+      a = rget(XA);
+      li32(a, r->pc);
+      put_x(a, OFF_PC);
       if (r->dni)
-      {
-         ppc_li(0, 1);
-         ppc_stb(0, RCTX, OFF_DNI);
-      }
+         store_dni();
+      rput(v);
       jmp_abs(cc_base + stub_exit_ret * 4, 0);
       break;
    case DELAY_FETCH:
    case DELAY_RUN:
       // the delay slot in C, as SH2delay (regs.PC = target - 2), then back to the loop
       TAG(CALL);
+      a = rget(XA);
       if (r->type == DELAY_RUN)
-         ppc_mr(4, 3);
+      {
+         v = rget(XV);   /* the fetched word, from the block */
+         ppc_mr(a, v);
+         rput(v);
+      }
       if (!r->dyn)
       {
-         li32(6, r->pc);
-         STX(6, OFF_PC);
+         p = rget(XC);
+         li32(p, r->pc);
+         put_x(p, OFF_PC);
       }
-      li32(5, r->addr);
+      b = rget(XB);
+      li32(b, r->addr);
       if (r->type == DELAY_FETCH)
       {
-         ppc_mr(4, 5);
+         ppc_mr(a, b);
+         rput(b);
          call_fn((void *)krppc_delay_fetch, KRPPC_SIG_RD32);
       }
       else
@@ -307,22 +376,19 @@ void emit_cold(const cold_rec *r)
       if (r->rts)
          call_fn((void *)krppc_rts_tail, KRPPC_SIG_CTX);
       TAG(STUB);
-      prof_exit(r->pcause);
+      MEAS_EXIT(r->pcause);
       jmp_abs(cc_base + stub_exit * 4, 0);
       break;
    case RTS_TAIL:
       TAG(CALL);
-      LDX(4, OFF_PC);
-      ppc_addi(4, 4, 2);
-      STX(4, OFF_PC);
+      a = get_x(XA, OFF_PC);
+      ppc_addi(a, a, 2);
+      put_x(a, OFF_PC);
       if (r->dni)
-      {
-         ppc_li(0, 1);
-         ppc_stb(0, RCTX, OFF_DNI);
-      }
+         store_dni();
       call_fn((void *)krppc_rts_tail, KRPPC_SIG_CTX);
       TAG(STUB);
-      prof_exit(r->pcause);
+      MEAS_EXIT(r->pcause);
       jmp_abs(cc_base + stub_exit * 4, 0);
       break;
    }
@@ -373,7 +439,7 @@ int count_loop(const krblk *b, int *rn, int *ds)
    preconditions here (else this entry runs one iteration as usual and the next entry collapses). */
 void emit_count_loop(const krblk *b, int rn, int cpi, int ds)
 {
-   int skip[6], ns = 0, i, s, sh = -1;
+   int skip[6], ns = 0, i, s, sh = -1, z, f, v, a, cnt, c;
 
    for (i = 0; i < 8; i++)
       if (cpi == 1 << i)
@@ -382,62 +448,65 @@ void emit_count_loop(const krblk *b, int rn, int cpi, int ds)
    if (ds)
    {
       const u32 da = b->pc + 2 * (u32)b->n;   /* the delay slot */
-      ppc_lbz(0, RCTX, OFF_ABUS);
-      ppc_cmpwi(0, 0);
+      z = rget(X0);
+      ppc_lbz(z, RCTX, OFF_ABUS);
+      ppc_cmpwi(z, 0);
+      rput(z);
       skip[ns++] = bc_fwd(BO_TRUE, BI_CR0_EQ);
       if (b->area != KRBLK_AREA_BIOS)
       {
          const int low = b->area == KRBLK_AREA_LWRAM;
          const u32 var = A(low ? (void *)&lastLWRamBankCol : (void *)&lastHWRamBankCol);
-         ppc_lis(12, HA16(var));
-         ppc_lwz(6, 12, LO16(var));
-         ppc_cmplwi(6, low ? (da >> 11) & 0x1FF : (da >> 10) & 0x3FF);
+         f = rget(XF);
+         c = rget(XC);
+         ppc_lis(f, HA16(var));
+         ppc_lwz(c, f, LO16(var));
+         ppc_cmplwi(c, low ? (da >> 11) & 0x1FF : (da >> 10) & 0x3FF);
+         rput2(f, c);
          skip[ns++] = bc_fwd(BO_FALSE, BI_CR0_EQ);
-         li32(5, da & 0xFFFFF);
-         ppc_lhzx(3, low ? RLW : RHW, 5);
-         ppc_cmplwi(3, b->dslot);
+         a = rget(XB);
+         v = rget(XV);
+         li32(a, da & 0xFFFFF);
+         ppc_lhzx(v, low ? RLW : RHW, a);
+         ppc_cmplwi(v, b->dslot);
+         rput2(a, v);
          skip[ns++] = bc_fwd(BO_FALSE, BI_CR0_EQ);
       }
    }
    ppc_cmplw(RCYC, RBUD);
    skip[ns++] = bc_fwd(BO_FALSE, BI_CR0_LT);
-   ppc_subf(5, RCYC, RBUD);
-   ppc_addi(5, 5, -1);
+   cnt = rget(XB);   /* k */
+   c = rget(XC);
+   ppc_subf(cnt, RCYC, RBUD);
+   ppc_addi(cnt, cnt, -1);
    if (sh >= 0)
-      ppc_srwi(5, 5, sh);
+      ppc_srwi(cnt, cnt, sh);
    else
    {
-      ppc_li(6, cpi);
-      ppc_divwu(5, 5, 6);
+      ppc_li(c, cpi);
+      ppc_divwu(cnt, cnt, c);
    }
-   LD(3, rn);
-   ppc_addi(4, 3, -1);
-   ppc_cmplw(4, 5);
+   v = get_r(XV, rn);
+   a = rget(XA);
+   ppc_addi(a, v, -1);
+   ppc_cmplw(a, cnt);
    s = bc_fwd(BO_FALSE, BI_CR0_LT);
-   ppc_mr(5, 4);
+   ppc_mr(cnt, a);
+   rput(a);
    patch(s, J.P);
-   ppc_cmpwi(5, 0);
+   ppc_cmpwi(cnt, 0);
    skip[ns++] = bc_fwd(BO_TRUE, BI_CR0_EQ);
-   ppc_subf(3, 5, 3);
-   ST(3, rn);
+   ppc_subf(v, cnt, v);
+   put_r(v, rn);
    if (sh >= 0)
-      ppc_slwi(6, 5, sh);
+      ppc_slwi(c, cnt, sh);
    else
-      ppc_mullw(6, 5, 6);
-   ppc_add(RCYC, RCYC, 6);
-   LDX(9, OFF_SR);
-   ppc_rlwinm(9, 9, 0, 0, 30);
-   STX(9, OFF_SR);
-   if (krl_on)   /* ledger: collapses, iterations */
-   {
-      lis_addr(12, A(m0cnt));
-      ppc_lwz(0, 12, 0);
-      ppc_addi(0, 0, 1);
-      ppc_stw(0, 12, 0);
-      ppc_lwz(0, 12, 4);
-      ppc_add(0, 0, 5);
-      ppc_stw(0, 12, 4);
-   }
+      ppc_mullw(c, cnt, c);
+   ppc_add(RCYC, RCYC, c);
+   rput(c);
+   set_t_const(0);
+   MEAS_COUNT_LOOP(cnt);
+   rput(cnt);
    for (i = 0; i < ns; i++)
       patch(skip[i], J.P);
    mirror_reset();   /* the paths join */

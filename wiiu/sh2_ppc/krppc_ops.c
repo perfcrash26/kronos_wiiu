@@ -11,13 +11,6 @@
 //////////////////////////////////////////////////////////////////////////////
 // Native instructions. They work on the context; T is bit 0 of SR in memory.
 
-static void set_t(int h)   /* T = h (0 or 1) */
-{
-   LDX(9, OFF_SR);
-   ppc_rlwimi(9, h, 0, 31, 31);
-   STX(9, OFF_SR);
-}
-
 /* handlers that call SH2next: the loop runs the next instruction whatever the cycle count */
 int sets_dni(int k)
 {
@@ -33,17 +26,28 @@ int sets_dni(int k)
 }
 
 /* if (interruptReturnAddress != 0) branchDepth++ (bsr, jsr, lds to PR: Kronos's interrupt-return tracking) */
-static void emit_depth_inc(void)
+void emit_depth_inc(void)
 {
-   int s;
+   int s, z, v;
 
-   LDX(0, OFF_IRA);
-   ppc_cmpwi(0, 0);
+   z = get_x(X0, OFF_IRA);
+   ppc_cmpwi(z, 0);
+   rput(z);
    s = bc_fwd(BO_TRUE, BI_CR0_EQ);
-   ppc_lha(3, RCTX, OFF_BDEPTH);
-   ppc_addi(3, 3, 1);
-   ppc_sth(3, RCTX, OFF_BDEPTH);
+   v = rget(XV);
+   ppc_lha(v, RCTX, OFF_BDEPTH);
+   ppc_addi(v, v, 1);
+   ppc_sth(v, RCTX, OFF_BDEPTH);
+   rput(v);
    patch(s, J.P);
+}
+
+/* Rn += by, after a load through it */
+static void step_r(int n, int by)
+{
+   const int b = get_r(XB, n);
+   ppc_addi(b, b, by);
+   put_r(b, n);
 }
 
 /* mac.l @Rm+,@Rn+ (size 4) / mac.w @Rm+,@Rn+ (size 2) as SH2macl / SH2macw do it: the read at Rn, Rn += size
@@ -57,342 +61,413 @@ static void emit_depth_inc(void)
    saturation (0x7FFFFFFF / 0x80000000 by the product's sign), MACH as it is. */
 static void emit_mac(int size, int n, int m)
 {
-   int s1, s2;
+   int s1, s2, a, v, l, h, sr, p, q, t, u;
 
-   LD(4, n);
-   emit_load(size);
-   ppc_stw(3, 1, FRAME_T2);
-   LD(5, n);
-   ppc_addi(5, 5, size);
-   ST(5, n);
-   LD(4, m);
+   get_r(XA, n);
+   v = emit_load(size);
+   ppc_stw(v, 1, FRAME_T2);
+   rput(v);
+   step_r(n, size);
+   get_r(XA, m);
    J.abus_known = 0;
-   emit_load(size);
+   v = emit_load(size);
    J.cold[J.abus_src].second = 1;
-   LD(5, m);
-   ppc_addi(5, 5, size);
-   ST(5, m);
-   ppc_lwz(4, 1, FRAME_T2);
-   LDX(8, OFF_MACL);
-   LDX(9, OFF_MACH);
-   LDX(10, OFF_SR);
-   ppc_mullw(6, 3, 4);
+   step_r(m, size);
+   a = rget(XA);
+   ppc_lwz(a, 1, FRAME_T2);
+   l = get_x(X8, OFF_MACL);
+   h = get_x(X9, OFF_MACH);
+   sr = load_s(X10);
+   p = rget(XC);
+   ppc_mullw(p, v, a);                         /* the product: q:p */
+   q = rget(X7);
+   t = rget(X11);
+   u = rget(XF);
    if (size == 4)
    {
-      ppc_mulhwx(7, 3, 4, 0);
-      ppc_addcx(8, 8, 6, 0, 0);
-      ppc_addex(9, 9, 7, 0, 0);
-      ppc_andi(0, 10, 2);
+      ppc_mulhwx(q, v, a, 0);
+      ppc_addcx(l, l, p, 0, 0);
+      ppc_addex(h, h, q, 0, 0);
+      test_s(sr);
       s1 = bc_fwd(BO_TRUE, BI_CR0_EQ);         /* S = 0 */
-      ppc_srawi(11, 9, 15);
-      ppc_addi(11, 11, 1);
-      ppc_cmplwi(11, 1);
+      ppc_srawi(t, h, 15);
+      ppc_addi(t, t, 1);
+      ppc_cmplwi(t, 1);
       s2 = bc_fwd(BO_FALSE, BI_CR0_GT);        /* within 48 bits */
-      ppc_srawi(12, 7, 31);
-      ppc_nor(8, 12, 12);
-      ppc_xori(9, 12, 0x7FFF);
+      ppc_srawi(u, q, 31);
+      ppc_nor(l, u, u);
+      ppc_xori(h, u, 0x7FFF);
       patch(s1, J.P);
       patch(s2, J.P);
    }
    else
    {
-      ppc_andi(0, 10, 2);
+      test_s(sr);
       s1 = bc_fwd(BO_TRUE, BI_CR0_EQ);         /* S = 0 */
-      ppc_add(11, 8, 6);
-      ppc_xor(12, 8, 11);
-      ppc_xor(7, 6, 11);
-      ppc_and_(12, 12, 7);                     /* LT: signed overflow */
-      ppc_mr(8, 11);
+      ppc_add(t, l, p);
+      ppc_xor(u, l, t);
+      ppc_xor(q, p, t);
+      ppc_and_(u, u, q);                       /* LT: signed overflow */
+      ppc_mr(l, t);
       s2 = bc_fwd(BO_FALSE, BI_CR0_LT);
-      ppc_srawi(7, 6, 31);
-      ppc_xoris(8, 7, 0x7FFF);
-      ppc_xori(8, 8, 0xFFFF);
+      ppc_srawi(q, p, 31);
+      ppc_xoris(l, q, 0x7FFF);
+      ppc_xori(l, l, 0xFFFF);
       patch(s2, J.P);
       s2 = b_fwd();
       patch(s1, J.P);
-      ppc_srawi(7, 6, 31);
-      ppc_addcx(8, 8, 6, 0, 0);
-      ppc_addex(9, 9, 7, 0, 0);
+      ppc_srawi(q, p, 31);
+      ppc_addcx(l, l, p, 0, 0);
+      ppc_addex(h, h, q, 0, 0);
       patch(s2, J.P);
    }
-   STX(8, OFF_MACL);
-   STX(9, OFF_MACH);
+   rput3(v, a, sr);
+   rput2(p, q);
+   rput2(t, u);
+   put_x(l, OFF_MACL);
+   put_x(h, OFF_MACH);
 }
 
-/* r0 = bit b (0 LT, 1 GT, 2 EQ) of cr0 */
+/* d = bit b (0 LT, 1 GT, 2 EQ) of cr0 */
 static void cr0_bit(int d, int b)
 {
    ppc_mfcr(d);
    ppc_rlwinm(d, d, b + 1, 31, 31);
 }
 
-/* the instruction at pc as PowerPC code; returns the cycles its handler counts, 0 when the kind is left to
-   the handler (nothing emitted) */
-int emit_native(int k, u32 insn, u32 pc)
+/* T = (h == 0); gives h back */
+static void set_t_zero(int h)
 {
-   const int n = (insn >> 8) & 15, m = (insn >> 4) & 15, imm = insn & 0xFF, d4 = insn & 15;
-   int c = 1, t, size = 4;
+   const int z = h == X0 ? h : rget(X0);
+   ppc_cntlzw(z, h);
+   ppc_srwi(z, z, 5);
+   if (h != z)
+      rput(h);
+   set_t(z);
+}
 
-   J.pc = pc;
-   J.slow = 0;
-   TAG(BODY);
+/* emit_native by groups of kinds: each returns the cycles the handler counts, 0 when the kind is left to the handler
+   (nothing emitted), -1 when k is not one of its kinds */
+
+/* moves, arithmetic and logic */
+static int ops_move(int k, u32 insn, u32 pc)
+{
+   const int n = (insn >> 8) & 15, m = (insn >> 4) & 15, imm = insn & 0xFF;
+   int v, a;
 
    switch (k)
    {
    case KRK_nop:
       break;
    case KRK_mov:
-      LD(3, m);
-      ST(3, n);
+      v = get_r(XV, m);
+      put_r(v, n);
       break;
    case KRK_movi:
-      ppc_li(3, (s8)imm);
-      ST(3, n);
+      v = rget(XV);
+      ppc_li(v, (s8)imm);
+      put_r(v, n);
       break;
    case KRK_mova:
-      li32(3, ((pc + 4) & 0xFFFFFFFC) + (imm << 2));
-      ST(3, 0);
+      v = rget(XV);
+      li32(v, ((pc + 4) & 0xFFFFFFFC) + (imm << 2));
+      put_r(v, 0);
       break;
-   case KRK_add:
-      LD(3, n); LD(4, m);
-      ppc_add(3, 3, 4);
-      ST(3, n);
+   case KRK_add: case KRK_sub: case KRK_y_and: case KRK_y_or: case KRK_y_xor:
+      v = get_r(XV, n);
+      a = get_r(XA, m);
+      switch (k)
+      {
+      case KRK_add:   ppc_add(v, v, a); break;
+      case KRK_sub:   ppc_subf(v, a, v); break;
+      case KRK_y_and: ppc_and(v, v, a); break;
+      case KRK_y_or:  ppc_or(v, v, a); break;
+      default:        ppc_xor(v, v, a); break;
+      }
+      rput(a);
+      put_r(v, n);
       break;
    case KRK_addi:
-      LD(3, n);
-      ppc_addi(3, 3, (s8)imm);
-      ST(3, n);
-      break;
-   case KRK_sub:
-      LD(3, n); LD(4, m);
-      ppc_subf(3, 4, 3);
-      ST(3, n);
-      break;
-   case KRK_y_and:
-      LD(3, n); LD(4, m);
-      ppc_and(3, 3, 4);
-      ST(3, n);
-      break;
-   case KRK_y_or:
-      LD(3, n); LD(4, m);
-      ppc_or(3, 3, 4);
-      ST(3, n);
-      break;
-   case KRK_y_xor:
-      LD(3, n); LD(4, m);
-      ppc_xor(3, 3, 4);
-      ST(3, n);
+      v = get_r(XV, n);
+      ppc_addi(v, v, (s8)imm);
+      put_r(v, n);
       break;
    case KRK_andi:
-      LD(3, 0);
-      ppc_andi(3, 3, imm);
-      ST(3, 0);
+      v = get_r(XV, 0);
+      ppc_andi(v, v, imm);
+      put_r(v, 0);
       break;
    case KRK_ori:
-      LD(3, 0);
-      ppc_ori(3, 3, imm);
-      ST(3, 0);
+      v = get_r(XV, 0);
+      ppc_ori(v, v, imm);
+      put_r(v, 0);
       break;
    case KRK_xori:
-      LD(3, 0);
-      ppc_xori(3, 3, imm);
-      ST(3, 0);
+      v = get_r(XV, 0);
+      ppc_xori(v, v, imm);
+      put_r(v, 0);
       break;
+   default:
+      return -1;
+   }
+   return 1;
+}
+
+/* not, neg, extensions, swaps, xtrct */
+static int ops_unary(int k, u32 insn, u32 pc)
+{
+   const int n = (insn >> 8) & 15, m = (insn >> 4) & 15;
+   int v, a, b;
+
+   switch (k)
+   {
    case KRK_y_not:
-      LD(3, m);
-      ppc_nor(3, 3, 3);
-      ST(3, n);
+      v = get_r(XV, m);
+      ppc_nor(v, v, v);
+      put_r(v, n);
       break;
    case KRK_neg:
-      LD(3, m);
-      ppc_neg(3, 3);
-      ST(3, n);
+      v = get_r(XV, m);
+      ppc_neg(v, v);
+      put_r(v, n);
       break;
    case KRK_extsb:
-      LD(3, m);
-      ppc_extsb(3, 3);
-      ST(3, n);
+      v = get_r(XV, m);
+      ppc_extsb(v, v);
+      put_r(v, n);
       break;
    case KRK_extsw:
-      LD(3, m);
-      ppc_extsh(3, 3);
-      ST(3, n);
+      v = get_r(XV, m);
+      ppc_extsh(v, v);
+      put_r(v, n);
       break;
    case KRK_extub:
-      LD(3, m);
-      ppc_rlwinm(3, 3, 0, 24, 31);
-      ST(3, n);
+      v = get_r(XV, m);
+      ppc_rlwinm(v, v, 0, 24, 31);
+      put_r(v, n);
       break;
    case KRK_extuw:
-      LD(3, m);
-      ppc_rlwinm(3, 3, 0, 16, 31);
-      ST(3, n);
+      v = get_r(XV, m);
+      ppc_rlwinm(v, v, 0, 16, 31);
+      put_r(v, n);
       break;
    case KRK_swapb:
-      LD(4, m);
-      ppc_rlwinm(3, 4, 0, 0, 15);
-      ppc_rlwimi(3, 4, 8, 16, 23);
-      ppc_rlwimi(3, 4, 24, 24, 31);
-      ST(3, n);
+      a = get_r(XA, m);
+      v = rget(XV);
+      ppc_rlwinm(v, a, 0, 0, 15);
+      ppc_rlwimi(v, a, 8, 16, 23);
+      ppc_rlwimi(v, a, 24, 24, 31);
+      rput(a);
+      put_r(v, n);
       break;
    case KRK_swapw:
-      LD(3, m);
-      ppc_rotlwi(3, 3, 16);
-      ST(3, n);
+      v = get_r(XV, m);
+      ppc_rotlwi(v, v, 16);
+      put_r(v, n);
       break;
    case KRK_xtrct:
-      LD(4, n); LD(5, m);
-      ppc_srwi(3, 4, 16);
-      ppc_rlwimi(3, 5, 16, 0, 15);
-      ST(3, n);
+      a = get_r(XA, n);
+      b = get_r(XB, m);
+      v = rget(XV);
+      ppc_srwi(v, a, 16);
+      ppc_rlwimi(v, b, 16, 0, 15);
+      rput2(a, b);
+      put_r(v, n);
       break;
+   default:
+      return -1;
+   }
+   return 1;
+}
+
+/* shifts and rotates */
+static int ops_shift(int k, u32 insn, u32 pc)
+{
+   const int n = (insn >> 8) & 15;
+   int t, v, z;
+
+   switch (k)
+   {
    case KRK_shll2: case KRK_shll8: case KRK_shll16:
       t = k == KRK_shll2 ? 2 : k == KRK_shll8 ? 8 : 16;
-      LD(3, n);
-      ppc_slwi(3, 3, t);
-      ST(3, n);
+      v = get_r(XV, n);
+      ppc_slwi(v, v, t);
+      put_r(v, n);
       break;
    case KRK_shlr2: case KRK_shlr8: case KRK_shlr16:
       t = k == KRK_shlr2 ? 2 : k == KRK_shlr8 ? 8 : 16;
-      LD(3, n);
-      ppc_srwi(3, 3, t);
-      ST(3, n);
+      v = get_r(XV, n);
+      ppc_srwi(v, v, t);
+      put_r(v, n);
       break;
    case KRK_shll: case KRK_shal:
-      LD(3, n);
-      ppc_srwi(0, 3, 31);
-      ppc_slwi(3, 3, 1);
-      ST(3, n);
-      set_t(0);
+      v = get_r(XV, n);
+      z = rget(X0);
+      ppc_srwi(z, v, 31);
+      ppc_slwi(v, v, 1);
+      put_r(v, n);
+      set_t(z);
       break;
    case KRK_shlr: case KRK_shar:
-      LD(3, n);
-      ppc_rlwinm(0, 3, 0, 31, 31);
+      v = get_r(XV, n);
+      z = rget(X0);
+      ppc_rlwinm(z, v, 0, 31, 31);
       if (k == KRK_shlr)
-         ppc_srwi(3, 3, 1);
+         ppc_srwi(v, v, 1);
       else
-         ppc_srawi(3, 3, 1);
-      ST(3, n);
-      set_t(0);
+         ppc_srawi(v, v, 1);
+      put_r(v, n);
+      set_t(z);
       break;
    case KRK_rotl:
-      LD(3, n);
-      ppc_rotlwi(3, 3, 1);
-      ST(3, n);
-      ppc_rlwinm(0, 3, 0, 31, 31);
-      set_t(0);
+      v = get_r(XV, n);
+      ppc_rotlwi(v, v, 1);
+      ST(v, n);
+      z = rget(X0);
+      ppc_rlwinm(z, v, 0, 31, 31);
+      rput(v);
+      set_t(z);
       break;
    case KRK_rotr:
-      LD(3, n);
-      ppc_rlwinm(0, 3, 0, 31, 31);
-      ppc_rotlwi(3, 3, 31);
-      ST(3, n);
-      set_t(0);
+      v = get_r(XV, n);
+      z = rget(X0);
+      ppc_rlwinm(z, v, 0, 31, 31);
+      ppc_rotlwi(v, v, 31);
+      put_r(v, n);
+      set_t(z);
       break;
    case KRK_rotcl:
-      LD(3, n);
-      LDX(9, OFF_SR);
-      ppc_srwi(0, 3, 31);
-      ppc_slwi(3, 3, 1);
-      ppc_rlwimi(3, 9, 0, 31, 31);
-      ST(3, n);
-      ppc_rlwimi(9, 0, 0, 31, 31);
-      STX(9, OFF_SR);
+      v = get_r(XV, n);
+      load_t();
+      z = rget(X0);
+      ppc_srwi(z, v, 31);
+      ppc_slwi(v, v, 1);
+      ins_t(v, 31);
+      put_r(v, n);
+      set_t(z);
       break;
    case KRK_rotcr:
-      LD(3, n);
-      LDX(9, OFF_SR);
-      ppc_rlwinm(0, 3, 0, 31, 31);
-      ppc_srwi(3, 3, 1);
-      ppc_rlwimi(3, 9, 31, 0, 0);
-      ST(3, n);
-      ppc_rlwimi(9, 0, 0, 31, 31);
-      STX(9, OFF_SR);
+      v = get_r(XV, n);
+      load_t();
+      z = rget(X0);
+      ppc_rlwinm(z, v, 0, 31, 31);
+      ppc_srwi(v, v, 1);
+      ins_t(v, 0);
+      put_r(v, n);
+      set_t(z);
       break;
+   default:
+      return -1;
+   }
+   return 1;
+}
+
+/* compares, tests, T */
+static int ops_cmp(int k, u32 insn, u32 pc)
+{
+   const int n = (insn >> 8) & 15, m = (insn >> 4) & 15, imm = insn & 0xFF;
+   int v, a, z;
+
+   switch (k)
+   {
    case KRK_dt:
-      LD(3, n);
-      ppc_addi(3, 3, -1);
-      ST(3, n);
-      ppc_cntlzw(0, 3);
-      ppc_srwi(0, 0, 5);
-      set_t(0);
+      v = get_r(XV, n);
+      ppc_addi(v, v, -1);
+      ST(v, n);
+      set_t_zero(v);
       break;
    case KRK_cmpeq:
-      LD(3, n); LD(4, m);
-      ppc_xor(0, 3, 4);
-      ppc_cntlzw(0, 0);
-      ppc_srwi(0, 0, 5);
-      set_t(0);
+      v = get_r(XV, n);
+      a = get_r(XA, m);
+      z = rget(X0);
+      ppc_xor(z, v, a);
+      rput2(v, a);
+      set_t_zero(z);
       break;
    case KRK_cmpim:
-      LD(3, 0);
-      ppc_addi(0, 3, -(s32)(s8)imm);
-      ppc_cntlzw(0, 0);
-      ppc_srwi(0, 0, 5);
-      set_t(0);
+      v = get_r(XV, 0);
+      z = rget(X0);
+      ppc_addi(z, v, -(s32)(s8)imm);
+      rput(v);
+      set_t_zero(z);
       break;
    case KRK_cmpge: case KRK_cmpgt: case KRK_cmphs: case KRK_cmphi:
-      LD(3, n); LD(4, m);
+      v = get_r(XV, n);
+      a = get_r(XA, m);
       if (k == KRK_cmpge || k == KRK_cmpgt)
-         ppc_cmpw(3, 4);
+         ppc_cmpw(v, a);
       else
-         ppc_cmplw(3, 4);
-      ppc_mfcr(0);
+         ppc_cmplw(v, a);
+      rput2(v, a);
+      z = rget(X0);
       if (k == KRK_cmpgt || k == KRK_cmphi)
-         ppc_rlwinm(0, 0, 2, 31, 31);    /* GT */
+         cr0_bit(z, 1);                  /* GT */
       else
       {
-         ppc_rlwinm(0, 0, 1, 31, 31);    /* not LT */
-         ppc_xori(0, 0, 1);
+         cr0_bit(z, 0);                  /* not LT */
+         ppc_xori(z, z, 1);
       }
-      set_t(0);
+      set_t(z);
       break;
    case KRK_cmppz:
-      LD(3, n);
-      ppc_srwi(0, 3, 31);
-      ppc_xori(0, 0, 1);
-      set_t(0);
+      v = get_r(XV, n);
+      z = rget(X0);
+      ppc_srwi(z, v, 31);
+      ppc_xori(z, z, 1);
+      rput(v);
+      set_t(z);
       break;
    case KRK_cmppl:
-      LD(3, n);
-      ppc_neg(0, 3);
-      ppc_andc(0, 0, 3);
-      ppc_srwi(0, 0, 31);
-      set_t(0);
+      v = get_r(XV, n);
+      z = rget(X0);
+      ppc_neg(z, v);
+      ppc_andc(z, z, v);
+      ppc_srwi(z, z, 31);
+      rput(v);
+      set_t(z);
       break;
    case KRK_tst:
-      LD(3, n); LD(4, m);
-      ppc_and(0, 3, 4);
-      ppc_cntlzw(0, 0);
-      ppc_srwi(0, 0, 5);
-      set_t(0);
+      v = get_r(XV, n);
+      a = get_r(XA, m);
+      z = rget(X0);
+      ppc_and(z, v, a);
+      rput2(v, a);
+      set_t_zero(z);
       break;
    case KRK_tsti:
-      LD(3, 0);
-      ppc_andi(0, 3, imm);
-      ppc_cntlzw(0, 0);
-      ppc_srwi(0, 0, 5);
-      set_t(0);
+      v = get_r(XV, 0);
+      z = rget(X0);
+      ppc_andi(z, v, imm);
+      rput(v);
+      set_t_zero(z);
       break;
    case KRK_sett:
-      LDX(9, OFF_SR);
-      ppc_ori(9, 9, 1);
-      STX(9, OFF_SR);
+      set_t_const(1);
       break;
    case KRK_clrt:
-      LDX(9, OFF_SR);
-      ppc_rlwinm(9, 9, 0, 0, 30);
-      STX(9, OFF_SR);
+      set_t_const(0);
       break;
    case KRK_movt:
-      LDX(9, OFF_SR);
-      ppc_rlwinm(3, 9, 0, 31, 31);
-      ST(3, n);
+      put_r(get_t(XV), n);
       break;
+   default:
+      return -1;
+   }
+   return 1;
+}
+
+/* the control and system registers to and from a general register */
+static int ops_sysreg(int k, u32 insn, u32 pc)
+{
+   const int n = (insn >> 8) & 15;
+   int t, v;
+
+   switch (k)
+   {
    case KRK_stcsr:
-      LDX(3, OFF_SR);
-      ppc_andi(3, 3, 0x3F3);
-      ST(3, n);
+      v = get_sr(XV);
+      ppc_andi(v, v, 0x3F3);
+      put_r(v, n);
       break;
    case KRK_stcgbr:  t = OFF_GBR;  goto st_reg;
    case KRK_stcvbr:  t = OFF_VBR;  goto st_reg;
@@ -400,326 +475,436 @@ int emit_native(int k, u32 insn, u32 pc)
    case KRK_stsmacl: t = OFF_MACL; goto st_reg;
    case KRK_stspr:   t = OFF_PR;
    st_reg:
-      LDX(3, t);
-      ST(3, n);
+      v = get_x(XV, t);
+      put_r(v, n);
       break;
    case KRK_ldcgbr:  t = OFF_GBR;  goto ld_reg;
    case KRK_ldcvbr:  t = OFF_VBR;  goto ld_reg;
    case KRK_ldsmach: t = OFF_MACH; goto ld_reg;
    case KRK_ldsmacl: t = OFF_MACL;
    ld_reg:
-      LD(3, n);   /* ldc/lds Rm,...: the register is in bits 8-11 */
-      STX(3, t);
+      v = get_r(XV, n);   /* ldc/lds Rm,...: the register is in bits 8-11 */
+      put_x(v, t);
       break;
    case KRK_ldspr:   /* lds Rm,PR: Rm in bits 8-11 */
       emit_depth_inc();
-      LD(3, n);
-      STX(3, OFF_PR);
+      v = get_r(XV, n);
+      put_x(v, OFF_PR);
       break;
-   case KRK_ldsmpr:  /* lds.l @Rm+,PR */
-      emit_depth_inc();
-      LD(4, n);
-      emit_load(4);
-      STX(3, OFF_PR);
-      LD(5, n);
-      ppc_addi(5, 5, 4);
-      ST(5, n);
-      break;
+   default:
+      return -1;
+   }
+   return 1;
+}
+
+/* addc, subc, negc */
+static int ops_carry(int k, u32 insn, u32 pc)
+{
+   const int n = (insn >> 8) & 15, m = (insn >> 4) & 15;
+   int v, a, z;
+
+   switch (k)
+   {
    case KRK_addc: case KRK_subc: case KRK_negc:
+   {
       // addc: tmp1 = Rn + Rm, Rn = tmp1 + T, T = Rn(old) > tmp1 || tmp1 > Rn
       // subc: tmp1 = Rn - Rm, Rn = tmp1 - T, T = Rn(old) < tmp1 || tmp1 < Rn
       // negc: tmp = 0 - Rm,   Rn = tmp - T,  T = 0 < tmp || tmp < Rn
-      LD(4, m);
-      LDX(9, OFF_SR);
-      ppc_rlwinm(6, 9, 0, 31, 31);
+      int told, tmp, res, c2;
+      a = get_r(XA, m);
+      told = get_t(XC);
+      tmp = rget(XB);
+      res = rget(X7);
+      z = rget(X0);
+      c2 = rget(X8);
       if (k == KRK_negc)
       {
-         ppc_neg(5, 4);
-         ppc_subf(7, 6, 5);
-         ST(7, n);
-         ppc_cntlzw(0, 5);
-         ppc_srwi(0, 0, 5);
-         ppc_xori(0, 0, 1);
-         ppc_cmplw(5, 7);
-         cr0_bit(8, 0);
+         ppc_neg(tmp, a);
+         ppc_subf(res, told, tmp);
+         ST(res, n);
+         ppc_cntlzw(z, tmp);
+         ppc_srwi(z, z, 5);
+         ppc_xori(z, z, 1);
+         ppc_cmplw(tmp, res);
+         cr0_bit(c2, 0);
       }
       else
       {
-         LD(3, n);
+         v = get_r(XV, n);
          if (k == KRK_addc)
          {
-            ppc_add(5, 3, 4);
-            ppc_add(7, 5, 6);
+            ppc_add(tmp, v, a);
+            ppc_add(res, tmp, told);
          }
          else
          {
-            ppc_subf(5, 4, 3);
-            ppc_subf(7, 6, 5);
+            ppc_subf(tmp, a, v);
+            ppc_subf(res, told, tmp);
          }
-         ST(7, n);
-         ppc_cmplw(3, 5);
-         cr0_bit(0, k == KRK_addc ? 1 : 0);
-         ppc_cmplw(5, 7);
-         cr0_bit(8, k == KRK_addc ? 1 : 0);
+         ST(res, n);
+         ppc_cmplw(v, tmp);
+         rput(v);
+         cr0_bit(z, k == KRK_addc ? 1 : 0);
+         ppc_cmplw(tmp, res);
+         cr0_bit(c2, k == KRK_addc ? 1 : 0);
       }
-      ppc_or(0, 0, 8);
-      ppc_rlwimi(9, 0, 0, 31, 31);
-      STX(9, OFF_SR);
+      ppc_or(z, z, c2);
+      rput2(told, c2);
+      rput3(a, tmp, res);
+      set_t(z);
       break;
+   }
+   default:
+      return -1;
+   }
+   return 1;
+}
+
+/* div0u, div0s, div1 */
+static int ops_div(int k, u32 insn, u32 pc)
+{
+   const int n = (insn >> 8) & 15, m = (insn >> 4) & 15;
+   int v, a, z;
+
+   switch (k)
+   {
    case KRK_div0u:   /* M = Q = T = 0 */
-      LDX(9, OFF_SR);
-      ppc_li(0, -0x302);   /* ~0x301 */
-      ppc_and(9, 9, 0);
-      STX(9, OFF_SR);
+      clear_qmt();
       break;
    case KRK_div0s:   /* Q = Rn >> 31, M = Rm >> 31, T = M != Q */
-      LD(3, n);
-      LD(4, m);
-      LDX(9, OFF_SR);
-      ppc_srwi(5, 3, 31);
-      ppc_srwi(6, 4, 31);
-      ppc_xor(7, 5, 6);
-      ppc_rlwimi(9, 5, 8, 23, 23);
-      ppc_rlwimi(9, 6, 9, 22, 22);
-      ppc_rlwimi(9, 7, 0, 31, 31);
-      STX(9, OFF_SR);
+   {
+      int q, mm, x;
+      v = get_r(XV, n);
+      a = get_r(XA, m);
+      load_t();
+      q = rget(XB);
+      mm = rget(XC);
+      x = rget(X7);
+      ppc_srwi(q, v, 31);
+      ppc_srwi(mm, a, 31);
+      ppc_xor(x, q, mm);
+      rput2(v, a);
+      set_qmt(q, mm, x);
       break;
+   }
    case KRK_div1:
    {
       // SH2div1 without its switches: Rn = Rn << 1 | T, then Rn -= Rm when the old Q equals M, else Rn += Rm
       // (Rm read after the shift: Rm is Rn when m == n); tmp1 = the borrow or the carry; with q0 the bit shifted
       // out, Q = q0 ^ tmp1 ^ M and T = !(q0 ^ tmp1)
-      int s1, s2;
-      LD(3, n);
-      LDX(9, OFF_SR);
+      int s1, s2, q0, told, qold, mm, res, tmp1, q;
+      v = get_r(XV, n);
+      load_t();
+      a = rget(XA);
       if (m != n)
-         LD(4, m);
-      ppc_srwi(5, 3, 31);
-      ppc_rlwinm(6, 9, 0, 31, 31);
-      ppc_slwi(3, 3, 1);
-      ppc_or(3, 3, 6);
+         LD(a, m);
+      q0 = rget(XB);
+      ppc_srwi(q0, v, 31);
+      told = get_t(XC);
+      ppc_slwi(v, v, 1);
+      ppc_or(v, v, told);
+      rput(told);
       if (m == n)
-         ppc_mr(4, 3);
-      ppc_rlwinm(7, 9, 24, 31, 31);   /* old Q */
-      ppc_rlwinm(8, 9, 23, 31, 31);   /* M */
-      ppc_cmplw(7, 8);
+         ppc_mr(a, v);
+      qold = get_q(X7);
+      mm = get_m(X8);
+      ppc_cmplw(qold, mm);
+      rput(qold);
       s1 = bc_fwd(BO_FALSE, BI_CR0_EQ);
-      ppc_subf(10, 4, 3);
-      ppc_cmplw(10, 3);
-      cr0_bit(11, 1);                 /* borrow: the result above the minuend */
+      res = rget(X10);
+      tmp1 = rget(X11);
+      ppc_subf(res, a, v);
+      ppc_cmplw(res, v);
+      cr0_bit(tmp1, 1);               /* borrow: the result above the minuend */
       s2 = b_fwd();
       patch(s1, J.P);
-      ppc_add(10, 3, 4);
-      ppc_cmplw(10, 3);
-      cr0_bit(11, 0);                 /* carry: the result below an operand */
+      ppc_add(res, v, a);
+      ppc_cmplw(res, v);
+      cr0_bit(tmp1, 0);               /* carry: the result below an operand */
       patch(s2, J.P);
-      ST(10, n);
-      ppc_xor(0, 5, 11);
-      ppc_xor(12, 0, 8);              /* Q */
-      ppc_xori(0, 0, 1);              /* T */
-      ppc_rlwimi(9, 12, 8, 23, 23);
-      ppc_rlwimi(9, 0, 0, 31, 31);
-      STX(9, OFF_SR);
+      rput2(v, a);
+      put_r(res, n);
+      z = rget(X0);
+      q = rget(XF);
+      ppc_xor(z, q0, tmp1);
+      ppc_xor(q, z, mm);              /* Q */
+      ppc_xori(z, z, 1);              /* T */
+      rput3(q0, mm, tmp1);
+      set_qmt(q, -1, z);
       break;
    }
+   default:
+      return -1;
+   }
+   return 1;
+}
+
+/* MAC and the multiplies */
+static int ops_mul(int k, u32 insn, u32 pc)
+{
+   const int n = (insn >> 8) & 15, m = (insn >> 4) & 15;
+   int c = 1, v, a;
+
+   switch (k)
+   {
    case KRK_clrmac:
-      ppc_li(3, 0);
-      STX(3, OFF_MACH);
-      STX(3, OFF_MACL);
+      v = rget(XV);
+      ppc_li(v, 0);
+      STX(v, OFF_MACH);
+      put_x(v, OFF_MACL);
       break;
    case KRK_mull:
-      LD(3, n); LD(4, m);
-      ppc_mullw(3, 3, 4);
-      STX(3, OFF_MACL);
+      v = get_r(XV, n);
+      a = get_r(XA, m);
+      ppc_mullw(v, v, a);
+      rput(a);
+      put_x(v, OFF_MACL);
       c = 2;
       break;
    case KRK_muls: case KRK_mulu:
-      LD(3, n); LD(4, m);
+      v = get_r(XV, n);
+      a = get_r(XA, m);
       if (k == KRK_muls)
       {
-         ppc_extsh(3, 3);
-         ppc_extsh(4, 4);
+         ppc_extsh(v, v);
+         ppc_extsh(a, a);
       }
       else
       {
-         ppc_rlwinm(3, 3, 0, 16, 31);
-         ppc_rlwinm(4, 4, 0, 16, 31);
+         ppc_rlwinm(v, v, 0, 16, 31);
+         ppc_rlwinm(a, a, 0, 16, 31);
       }
-      ppc_mullw(3, 3, 4);
-      STX(3, OFF_MACL);
+      ppc_mullw(v, v, a);
+      rput(a);
+      put_x(v, OFF_MACL);
       break;
    case KRK_dmulu: case KRK_dmuls:
-      LD(3, n); LD(4, m);
+   {
+      int h, l;
+      v = get_r(XV, n);
+      a = get_r(XA, m);
+      h = rget(XB);
+      l = rget(XC);
       if (k == KRK_dmulu)
-         ppc_mulhwux(5, 3, 4, 0);
+         ppc_mulhwux(h, v, a, 0);
       else
-         ppc_mulhwx(5, 3, 4, 0);
-      ppc_mullw(6, 3, 4);
-      STX(5, OFF_MACH);
-      STX(6, OFF_MACL);
+         ppc_mulhwx(h, v, a, 0);
+      ppc_mullw(l, v, a);
+      rput2(v, a);
+      put_x(h, OFF_MACH);
+      put_x(l, OFF_MACL);
       c = 2;
       break;
+   }
    case KRK_macl: case KRK_macw:
       if (!krppc_native_mac)
          return 0;
       emit_mac(k == KRK_macl ? 4 : 2, n, m);
       c = 3;
       break;
+   default:
+      return -1;
+   }
+   return c;
+}
 
-   // loads
+/* loads */
+static int ops_load(int k, u32 insn, u32 pc)
+{
+   const int n = (insn >> 8) & 15, m = (insn >> 4) & 15, imm = insn & 0xFF, d4 = insn & 15;
+   int c = 1, t, size = 4, a, b;
+
+   switch (k)
+   {
+   // loads: the address in XA, emit_load takes it and returns the value's register
    case KRK_movbl: size = 1; goto ld_rm;
    case KRK_movwl: size = 2; goto ld_rm;
    case KRK_movll:
    ld_rm:
-      LD(4, m);
-      emit_load(size);
-      ST(3, n);
+      get_r(XA, m);
+      put_r(emit_load(size), n);
       break;
    case KRK_movbl0: size = 1; goto ld_r0;
    case KRK_movwl0: size = 2; goto ld_r0;
    case KRK_movll0:
    ld_r0:
-      LD(4, m); LD(5, 0);
-      ppc_add(4, 4, 5);
-      emit_load(size);
-      ST(3, n);
+      a = get_r(XA, m);
+      b = get_r(XB, 0);
+      ppc_add(a, a, b);
+      rput(b);
+      put_r(emit_load(size), n);
       break;
    case KRK_movbl4:
-      LD(4, m);
-      ppc_addi(4, 4, d4);
-      emit_load(1);
-      ST(3, 0);
+      a = get_r(XA, m);
+      ppc_addi(a, a, d4);
+      put_r(emit_load(1), 0);
       break;
    case KRK_movwl4:
-      LD(4, m);
-      ppc_addi(4, 4, d4 * 2);
-      emit_load(2);
-      ST(3, 0);
+      a = get_r(XA, m);
+      ppc_addi(a, a, d4 * 2);
+      put_r(emit_load(2), 0);
       break;
    case KRK_movll4:
-      LD(4, m);
-      ppc_addi(4, 4, d4 * 4);
-      emit_load(4);
-      ST(3, n);
+      a = get_r(XA, m);
+      ppc_addi(a, a, d4 * 4);
+      put_r(emit_load(4), n);
       break;
    case KRK_movblg: size = 1; goto ld_gbr;
    case KRK_movwlg: size = 2; goto ld_gbr;
    case KRK_movllg:
    ld_gbr:
-      LDX(4, OFF_GBR);
-      ppc_addi(4, 4, imm * size);
-      emit_load(size);
-      ST(3, 0);
+      a = get_x(XA, OFF_GBR);
+      ppc_addi(a, a, imm * size);
+      put_r(emit_load(size), 0);
       break;
    case KRK_movbp: size = 1; goto ld_inc;
    case KRK_movwp: size = 2; goto ld_inc;
    case KRK_movlp:
    ld_inc:
-      LD(4, m);
-      emit_load(size);
-      ST(3, n);
+      get_r(XA, m);
+      put_r(emit_load(size), n);
       if (n != m)
-      {
-         LD(5, m);
-         ppc_addi(5, 5, size);
-         ST(5, m);
-      }
+         step_r(m, size);
       break;
    case KRK_movli:
-      li32(4, ((pc + 4) & 0xFFFFFFFC) + (imm << 2));
-      emit_load(4);
-      ST(3, n);
+      a = rget(XA);
+      li32(a, ((pc + 4) & 0xFFFFFFFC) + (imm << 2));
+      put_r(emit_load(4), n);
       break;
    case KRK_movwi:
-      li32(4, pc + (imm << 1) + 4);
-      emit_load(2);
-      ST(3, n);
+      a = rget(XA);
+      li32(a, pc + (imm << 1) + 4);
+      put_r(emit_load(2), n);
       break;
+   case KRK_ldsmpr:  /* lds.l @Rm+,PR */
+      emit_depth_inc();
+      t = OFF_PR;
+      goto ld_pop;
    case KRK_ldsmmach: t = OFF_MACH; goto ld_pop;
    case KRK_ldsmmacl: t = OFF_MACL; goto ld_pop;
    case KRK_ldcmgbr:  t = OFF_GBR; c = 3; goto ld_pop;
    case KRK_ldcmvbr:  t = OFF_VBR; c = 3;
    ld_pop:   /* the register is in bits 8-11 */
-      LD(4, n);
-      emit_load(4);
-      STX(3, t);
-      LD(5, n);
-      ppc_addi(5, 5, 4);
-      ST(5, n);
+      get_r(XA, n);
+      put_x(emit_load(4), t);
+      step_r(n, 4);
       break;
 
-   // stores
+   default:
+      return -1;
+   }
+   return c;
+}
+
+/* stores */
+static int ops_store(int k, u32 insn, u32 pc)
+{
+   const int n = (insn >> 8) & 15, m = (insn >> 4) & 15, imm = insn & 0xFF, d4 = insn & 15;
+   int c = 1, t, size = 4, a, b;
+
+   switch (k)
+   {
+   // stores: the address in XA, the value in XB; emit_store takes both
    case KRK_movbs: size = 1; goto st_rn;
    case KRK_movws: size = 2; goto st_rn;
    case KRK_movls:
    st_rn:
-      LD(4, n); LD(5, m);
+      get_r(XA, n);
+      get_r(XB, m);
       emit_store(size);
       break;
    case KRK_movbs0: size = 1; goto st_r0;
    case KRK_movws0: size = 2; goto st_r0;
    case KRK_movls0:
    st_r0:
-      LD(4, n); LD(5, 0);
-      ppc_add(4, 4, 5);
-      LD(5, m);
+      a = get_r(XA, n);
+      b = get_r(XB, 0);
+      ppc_add(a, a, b);
+      LD(b, m);
       emit_store(size);
       break;
    case KRK_movbs4:   /* mov.b R0,@(disp,Rn): Rn in bits 4-7 */
-      LD(4, m);
-      ppc_addi(4, 4, d4);
-      LD(5, 0);
+      a = get_r(XA, m);
+      ppc_addi(a, a, d4);
+      get_r(XB, 0);
       emit_store(1);
       break;
    case KRK_movws4:
-      LD(4, m);
-      ppc_addi(4, 4, d4 * 2);
-      LD(5, 0);
+      a = get_r(XA, m);
+      ppc_addi(a, a, d4 * 2);
+      get_r(XB, 0);
       emit_store(2);
       break;
    case KRK_movls4:   /* mov.l Rm,@(disp,Rn) */
-      LD(4, n);
-      ppc_addi(4, 4, d4 * 4);
-      LD(5, m);
+      a = get_r(XA, n);
+      ppc_addi(a, a, d4 * 4);
+      get_r(XB, m);
       emit_store(4);
       break;
    case KRK_movbsg: size = 1; goto st_gbr;
    case KRK_movwsg: size = 2; goto st_gbr;
    case KRK_movlsg:
    st_gbr:
-      LDX(4, OFF_GBR);
-      ppc_addi(4, 4, imm * size);
-      LD(5, 0);
+      a = get_x(XA, OFF_GBR);
+      ppc_addi(a, a, imm * size);
+      get_r(XB, 0);
       emit_store(size);
       break;
    case KRK_movbm: size = 1; goto st_dec;
    case KRK_movwm: size = 2; goto st_dec;
    case KRK_movlm:
    st_dec:   /* the store comes first, then Rn changes (the value is Rm before, also when m == n) */
-      LD(5, m); LD(4, n);
-      ppc_addi(4, 4, -size);
+      get_r(XB, m);
+      a = get_r(XA, n);
+      ppc_addi(a, a, -size);
       emit_store(size);
-      LD(4, n);
-      ppc_addi(4, 4, -size);
-      ST(4, n);
+      a = get_r(XA, n);
+      ppc_addi(a, a, -size);
+      put_r(a, n);
       break;
    case KRK_stsmmach: t = OFF_MACH; goto st_push;
    case KRK_stsmmacl: t = OFF_MACL; goto st_push;
    case KRK_stsmpr:   t = OFF_PR;   goto st_push;
    case KRK_stcmgbr:  t = OFF_GBR; c = 2; goto st_push;
-   case KRK_stcmsr:   t = OFF_SR;  c = 2; goto st_push;
+   case KRK_stcmsr:   t = -1;      c = 2; goto st_push;   /* SR: get_sr */
    case KRK_stcmvbr:  t = OFF_VBR; c = 2;
    st_push:   /* Rn changes first, then the store */
-      LD(4, n);
-      ppc_addi(4, 4, -4);
-      ST(4, n);
-      LDX(5, t);
+      a = get_r(XA, n);
+      ppc_addi(a, a, -4);
+      ST(a, n);
+      if (t < 0)
+         get_sr(XB);
+      else
+         get_x(XB, t);
       emit_store(4);
       break;
    default:
-      return 0;
+      return -1;
    }
    return c;
+}
+
+/* the groups of emit_native in turn */
+static int (*const ops_groups[])(int k, u32 insn, u32 pc) = {
+   ops_move, ops_unary, ops_shift, ops_cmp, ops_sysreg, ops_carry, ops_div, ops_mul, ops_load, ops_store
+};
+
+/* the instruction at pc as PowerPC code; returns the cycles its handler counts, 0 when the kind is left to
+   the handler (nothing emitted) */
+int emit_native(int k, u32 insn, u32 pc)
+{
+   unsigned i;
+
+   J.pc = pc;
+   J.slow = 0;
+   TAG(BODY);
+   for (i = 0; i < sizeof(ops_groups) / sizeof(ops_groups[0]); i++)
+   {
+      const int c = ops_groups[i](k, insn, pc);
+      if (c >= 0)
+         return c;
+   }
+   return 0;
 }
 
 /* handlers that touch nothing but registers and always step PC by 2: no PC, dead or doNotInterrupt tests

@@ -23,6 +23,7 @@
 #include "krledger.h"
 #include "krprobe.h"
 #include "krprof.h"
+#include "krhot.h"
 
 #if defined(__wut__) && !defined(KRPPC_PLAIN_MEMORY)
 #define BACKEND_WIIU 1
@@ -78,13 +79,13 @@ typedef struct
    int nlink;
    int link_site[2];
    u32 link_pc[2];
+   /* measurement (krppc_meas.h) */
    int tag;   /* KRPPC_TAG_* of the words emitted now (the cost measure of the simulator) */
    u8 tags[BUF_WORDS];
-   /* profile (krprof.h): per word kind | tag << 8 | instruction index << 11 (pcur: kind | index << 11 now);
-      prof: krprof_on when the block is compiled (exit sites, block marker) */
-   u16 pcur;
+   u16 pcur;   /* profile (krprof.h): the instruction kind | index << 11 now; pmeta: per word, with tag << 8 */
    u16 pmeta[BUF_WORDS];
-   int prof;
+   int prof;   /* krprof_on when the block is compiled (exit sites, block marker) */
+   u32 hot;    /* block hotness (krhot.h): address of the entry counter as generated code sees it, 0: none */
 #ifdef KRPPC_SIM
    /* event counters (krprobe.h, x86 simulator): per word the SH-2 instruction kind it belongs to (0: exits and
       cold code), 0x8000 on the first word of each instruction */
@@ -94,25 +95,7 @@ typedef struct
 } krppc_emitter;
 extern krppc_emitter krppc_J;
 #define J krppc_J
-/* the block carries the profile (KR_MEASURE=0: never, generated code has no profile stores) */
-#if KR_MEASURE
-#define J_PROF J.prof
-#else
-#define J_PROF 0
-#endif
-
-#ifdef KRPPC_SIM
-#define KIND_START(k) (J.kcur = (u16)(0x8000 | ((k) & 0xFF)))
-#define KIND_NONE() (J.kcur = 0)
-#else
-#define KIND_START(k) ((void)0)
-#define KIND_NONE() ((void)0)
-#endif
-
-#ifndef KRPPC_SIM
-enum { KRPPC_TAG_STUB, KRPPC_TAG_BODY, KRPPC_TAG_TEST, KRPPC_TAG_MEM, KRPPC_TAG_CALL };
-#endif
-#define TAG(t) (J.tag = KRPPC_TAG_##t)
+#include "krppc_meas.h"   /* the measurement hooks: TAG, MEAS_* */
 
 /* Context fields mirrored in scratch registers (krppc.c: mirror_insn): mirror[r] is the offset in SH2_struct of a
    field whose value r0/r3-r12 holds since generated code loaded or stored it there, or -1. */
@@ -131,9 +114,6 @@ extern u8 krppc_stop;   /* set when a compiled block is discarded; the memory st
 /* the instruction kind of every SH-2 word (krppc_kinds_init) */
 extern u8 krppc_kind_tab[0x10000];
 #define kind krppc_kind_tab
-/* ledger counters of generated code (count loops collapsed, iterations), folded into krl_cnt after a run */
-extern u32 krppc_m0cnt[2];
-#define m0cnt krppc_m0cnt
 
 //////////////////////////////////////////////////////////////////////////////
 // Code cache (krppc.c; the area itself: krppc_host_wiiu.c / krppc_host_sim.c)
@@ -197,10 +177,11 @@ static INLINE u32 here(void)
 //////////////////////////////////////////////////////////////////////////////
 // Register use in generated code:
 //   r31 the SH2_struct, r29 the cycle count (sh->cycles is stale while generated code runs, except around
-//   calls of C), r26 target_cycles, r28/r27 High/Low Work RAM, r30 the address of lastHWRamBankCol; r0, r3-r12 scratch (all lost in a call), r1 the frame of the entry stub.
-// r0 is never used as a base or as the first operand of addi/addis: there it means zero.
+//   calls of C), r26 target_cycles, r28/r27 High/Low Work RAM, r30 the address of lastHWRamBankCol, r1 the
+//   frame of the entry stub; r0 and r3-r12 scratch (krppc_reg.h).
 
 enum { RCTX = 31, RROW = 30, RCYC = 29, RHW = 28, RLW = 27, RBUD = 26 };
+#include "krppc_reg.h"
 
 /* the frame of the entry stub: 8 a scratch slot of the call stub, 24.. the saved r26-r31 */
 #define FRAME 64
@@ -252,6 +233,25 @@ static INLINE void st_ctx(int h, int off)
 #define LDX(h, off) ld_ctx(h, off)
 #define STX(h, off) st_ctx(h, off)
 
+/* take scratch register r and load it from the context; store it there and give it back (_r: SH-2 register n) */
+static INLINE int get_x(int r, int off)
+{
+   rget(r);
+   ld_ctx(r, off);
+   return r;
+}
+
+static INLINE void put_x(int r, int off)
+{
+   st_ctx(r, off);
+   rput(r);
+}
+
+#define get_r(r, n) get_x(r, OFF_R(n))
+#define put_r(r, n) put_x(r, OFF_R(n))
+
+#include "krppc_sr.h"   /* SR: T, S, Q, M */
+
 #define LO16(v) ((s32)(s16)(v))
 #define HA16(v) ((((u32)(v)) - (u32)LO16(v)) >> 16)
 /* A lis of HA16(v) pairs only with LO16(v) of the same v: LO16(v + k) under a lis of HA16(v) is wrong (0x10000 too
@@ -291,7 +291,7 @@ int krppc_cc_ready(void);
 
 /* memory access (krppc_mem.c) */
 void krppc_emit_mem_stub(int size, int store, int flag);
-void krppc_emit_load(int size);
+int krppc_emit_load(int size);
 void krppc_emit_store(int size);
 void krppc_emit_mem_cold(const cold_rec *r);
 #define emit_mem_stub krppc_emit_mem_stub
@@ -303,20 +303,22 @@ void krppc_emit_mem_cold(const cold_rec *r);
 int krppc_sets_dni(int k);
 int krppc_emit_native(int k, u32 insn, u32 pc);
 int krppc_pure_kind(int k);
+void krppc_emit_depth_inc(void);
 #define sets_dni    krppc_sets_dni
 #define emit_native krppc_emit_native
 #define pure_kind   krppc_pure_kind
+#define emit_depth_inc krppc_emit_depth_inc
 
 /* leaving and linking (krppc.c) */
-void krppc_prof_exit(int cause);
 void krppc_exit_pc(u32 pc, int dni);
 void krppc_call_fn(void *fn, int sig);
 void krppc_end_link(u32 pc, int nocheck);
+void krppc_store_dni(void);
 u32 krppc_link_rec(int k);
-#define prof_exit krppc_prof_exit
 #define exit_pc   krppc_exit_pc
 #define call_fn   krppc_call_fn
 #define end_link  krppc_end_link
+#define store_dni krppc_store_dni
 #define link_rec  krppc_link_rec
 
 /* branches, out-of-line code, count loops (krppc_branch.c) */

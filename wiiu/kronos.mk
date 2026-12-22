@@ -33,7 +33,7 @@ FLAGS += -DKR_MEASURE=$(KR_MEASURE)
 INCLUDE_DIRS += $(WIIU_DIR)/measure
 ifeq ($(KR_MEASURE),1)
 	SOURCES_C += $(WIIU_DIR)/measure/krledger.c $(WIIU_DIR)/measure/krprobe.c $(WIIU_DIR)/measure/krprof.c \
-		     $(WIIU_DIR)/measure/krcensus.c $(WIIU_DIR)/measure/krflow.c \
+		     $(WIIU_DIR)/measure/krcensus.c $(WIIU_DIR)/measure/krreplay.c $(WIIU_DIR)/measure/krflow.c \
 		     $(WIIU_DIR)/measure/krlock.c $(WIIU_DIR)/measure/krplay.c $(WIIU_DIR)/measure/krwhy.c \
 		     $(WIIU_DIR)/measure/krprog.c
 endif
@@ -69,12 +69,18 @@ endif
 SH2PPC_DIR := $(WIIU_DIR)/sh2_ppc
 FLAGS += -DKRONOS_SH2BLK
 INCLUDE_DIRS += $(SH2PPC_DIR)
-SOURCES_C += $(SH2PPC_DIR)/krblk.c $(SH2PPC_DIR)/krloop.c
+SOURCES_C += $(SH2PPC_DIR)/krblk.c $(SH2PPC_DIR)/krblk_pool.c $(SH2PPC_DIR)/krblk_notify.c
+SOURCES_C += $(SH2PPC_DIR)/krloop.c $(SH2PPC_DIR)/krhot.c
 # the PowerPC recompiler on the block cache (ids 12 and 13); on x86 its code runs in krppc_sim.c
 FLAGS += -DKRONOS_SH2PPC
 SOURCES_C += $(SH2PPC_DIR)/krppc.c $(SH2PPC_DIR)/krppc_mem.c $(SH2PPC_DIR)/krppc_ops.c $(SH2PPC_DIR)/krppc_branch.c
 SOURCES_C += $(SH2PPC_DIR)/krppc_host_wiiu.c $(SH2PPC_DIR)/krppc_host_sim.c $(SH2PPC_DIR)/krppc_selftest.c
-SOURCES_C += $(SH2PPC_DIR)/krppc_kind.c $(SH2PPC_DIR)/krppc_sim.c
+SOURCES_C += $(SH2PPC_DIR)/krppc_kind.c $(SH2PPC_DIR)/krppc_sim.c $(SH2PPC_DIR)/krppc_meas.c
+# KRPPC_REGCHECK=1 (test builds only): the scratch-register checker of the recompiler (krppc_reg.h)
+ifeq ($(KRPPC_REGCHECK),1)
+	FLAGS += -DKRPPC_REGCHECK=1
+	SOURCES_C += $(SH2PPC_DIR)/krppc_regcheck.c
+endif
 # the span scheduler (wiiu/sched, kr_sched 1 and 2; any SH-2 core): the two SH-2s run in quanta, not in lockstep
 FLAGS += -DKRONOS_SCHED
 INCLUDE_DIRS += $(WIIU_DIR)/sched

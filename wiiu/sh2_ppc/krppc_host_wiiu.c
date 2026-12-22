@@ -41,9 +41,7 @@ int cc_alloc(void)
    cc_words = s / 4;
    if (cc_words > ((32u << 20) - 4096) / 4)
       cc_words = ((32u << 20) - 4096) / 4;
-#if KR_MEASURE
-   krprof_map_area(cc_base, cc_words, STUB_WORDS);
-#endif
+   MEAS_MAP_AREA(cc_base, cc_words);
    return 0;
 }
 
@@ -52,8 +50,7 @@ void cc_commit(u32 org, const u32 *src, int n)
    KRL_TALLY(KRL_C_COMMITS, 1);
    KRL_TALLY(KRL_C_COMMIT_WORDS, (u32)n);
    KRL_TIME(KRL_JIT_COMMIT, host_ops->commit(cc_host + org, src, n));
-   if (UNLIKELY(krprof_on) && src == J.buf && org >= STUB_WORDS && J.b)   /* profiler: the code map */
-      krprof_map_add(org, (u32)n, (J.b->pc & ~1u) | J.b->cpu, J.pmeta, (u32)J.b->n);
+   MEAS_MAP_ADD(src, org, n);
 }
 
 int other_thread(void) { return OSGetCoreId() != OSGetCodegenCore(); }

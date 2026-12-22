@@ -22,7 +22,7 @@
 
 #ifdef KRPPC_SIM
 
-#define MAX_REGIONS 24   /* one more for krprof_gi */
+#define MAX_REGIONS 28   /* krprof_gi, krhot_cnt (krhot.h), the replay copies (krreplay.h) */
 #define MAX_FNS 0x20000
 #define FN_HASH 0x40000
 
@@ -97,6 +97,28 @@ u32 krppc_sim_fn(void *fn, int sig)
    fns[n_fns].sig = sig;
    fn_hash[h] = ++n_fns;
    return KRPPC_SIM_FN_BASE + (n_fns - 1) * 16;
+}
+
+/* the registered functions (a function's address in generated code is KRPPC_SIM_FN_BASE + 16 * its index) */
+int krppc_sim_fn_count(void)
+{
+   return n_fns;
+}
+
+/* forget the functions registered after the first n (newest first: with linear probing, an older entry's chain
+   never runs through a newer one's slot); the next registrations get those indices again. For a test that wants
+   addresses independent of what ran before it (H13); no code that uses them may stay. */
+void krppc_sim_fn_truncate(int n)
+{
+   while (n_fns > n && n_fns > 0)
+   {
+      void *fn = fns[n_fns - 1].fn;
+      u32 h = (u32)(((uintptr_t)fn >> 2) * 2654435761u) & (FN_HASH - 1);
+      while (fn_hash[h] != n_fns)
+         h = (h + 1) & (FN_HASH - 1);
+      fn_hash[h] = 0;
+      n_fns--;
+   }
 }
 
 static const krppc_region *find(u32 ea, u32 pc)
@@ -362,14 +384,19 @@ u32 krppc_sim_run(u32 pc, u32 r3, u32 r4, u32 r5)
          case 19:
             switch ((insn >> 1) & 0x3FF)
             {
-               case 33: case 193: case 289: case 449:   // crnor, crxor, creqv, cror
+               case 33: case 129: case 193: case 225:   // crnor, crandc, crxor, crnand
+               case 257: case 289: case 417: case 449:  // crand, creqv, crorc, cror
                {
                   const u32 x = (CR >> (31 - ra)) & 1, y = (CR >> (31 - rb)) & 1;
                   const int xo = (insn >> 1) & 0x3FF;
-                  const u32 z = xo == 33 ? !(x | y) : xo == 193 ? x ^ y : xo == 289 ? !(x ^ y) : x | y;
+                  const u32 z = xo == 33 ? !(x | y) : xo == 129 ? x & !y : xo == 193 ? x ^ y : xo == 225 ? !(x & y) :
+                                xo == 257 ? x & y : xo == 289 ? !(x ^ y) : xo == 417 ? x | !y : x | y;
                   CR = (CR & ~(0x80000000u >> rd)) | (z << (31 - rd));
                   break;
                }
+               case 0:     // mcrf
+                  set_cr(rd >> 2, (CR >> (28 - (ra & 0x1C))) & 15);
+                  break;
                case 16:    // bclr
                   if ((rd & 0x14) != 0x14)
                      sim_die("conditional bclr", pc - 4, insn);

@@ -22,8 +22,6 @@ int krppc_active;
 #endif
 int krppc_native_mac = KRPPC_MAC;
 int krppc_bus_fix = 1, krppc_count_loops = 1;   /* see krppc.h */
-/* ledger counters of generated code (count loops collapsed, iterations), folded into krl_cnt after a run */
-u32 m0cnt[2];
 u8 krppc_stop;  /* set when a compiled block is discarded; the memory stubs test and clear it after C */
 u64 krppc_stats[16];
 u8 kind[0x10000];
@@ -122,20 +120,11 @@ static void mirror_insn(u32 insn)
 
 void krppc_emit_word(u32 insn)
 {
+   krppc_rc_word(insn);
    mirror_insn(insn);
    if (J.P < BUF_WORDS)
    {
-      J.tags[J.P] = (u8)J.tag;
-      J.pmeta[J.P] = (u16)(J.pcur | ((J.tag & 7) << 8));
-      /* profile code map only (not the simulator's tags): a cycle add (addi / add r29,r29,...) gets part 5 */
-      if (J_PROF && (((insn >> 26) == 14 && ((insn >> 21) & 31) == 29 && ((insn >> 16) & 31) == 29) ||
-                     ((insn >> 26) == 31 && ((insn >> 1) & 0x3FF) == 266 && ((insn >> 21) & 31) == 29 &&
-                      ((insn >> 16) & 31) == 29)))
-         J.pmeta[J.P] = (u16)(J.pcur | (5 << 8));
-#ifdef KRPPC_SIM
-      J.kinds[J.P] = J.kcur;
-      J.kcur &= 0x7FFF;
-#endif
+      MEAS_WORD(insn);
       J.buf[J.P++] = insn;
    }
    else
@@ -213,9 +202,7 @@ cold_rec *cold_new(int type, int site)
    memset(c, 0, sizeof(*c));
    c->type = type;
    c->site = site;
-   c->pmeta = J.pcur;
-   c->pcause = type == EXIT_PC ? KRX_TEST : type == EXIT_MEM ? KRX_HTEST : type == EXIT_LINK ? KRX_LINK :
-               type == RTS_TAIL ? KRX_RTSTAIL : (type == DELAY_FETCH || type == DELAY_RUN) ? KRX_DELAY : KRX_NONE;
+   MEAS_COLD_NEW(c);
    return c;
 }
 
@@ -233,51 +220,47 @@ static void emit_stubs(void)
    TAG(STUB);
    stub_run = J.P;
    ppc_stwu(1, 1, -FRAME);
-   if (krprof_on)   /* profiler: the sampler finds the call / memory stubs' saved LR in this frame */
-   {
-      ppc_lis(12, HA16(A((void *)&krprof_gen_sp)));
-      ppc_stw(1, 12, LO16(A((void *)&krprof_gen_sp)));
-   }
-   ppc_mflr(0);
-   ppc_stw(0, 1, FRAME + 4);
+   MEAS_STUB_FRAME();
+   ppc_mflr(X0);
+   ppc_stw(X0, 1, FRAME + 4);
    for (r = 26; r <= 31; r++)
       ppc_stw(r, 1, FRAME_SAVE(r));
-   ppc_mr(RCTX, 3);
-   lis_addr(12, A(vars));
-   ppc_lwz(RHW, 12, 0);
-   ppc_lwz(RLW, 12, 4);
-   ppc_lwz(RROW, 12, 8);
+   ppc_mr(RCTX, XV);
+   lis_addr(XF, A(vars));
+   ppc_lwz(RHW, XF, 0);
+   ppc_lwz(RLW, XF, 4);
+   ppc_lwz(RROW, XF, 8);
    LDX(RCYC, OFF_CYC);
    LDX(RBUD, OFF_TGT);
-   ppc_mtctr(4);
+   ppc_mtctr(XA);
    ppc_bctr();
    // exit: everything but the cycle count is in memory; returns 0, or from stub_exit_ret the link record in r3;
    // stub_exit_pc stores r4 to regs.PC first
    stub_exit_pc = J.P;
-   STX(4, OFF_PC);
+   STX(XA, OFF_PC);
    stub_exit = J.P;
-   ppc_li(3, 0);
+   ppc_li(XV, 0);
    stub_exit_ret = J.P;
    STX(RCYC, OFF_CYC);
    for (r = 26; r <= 31; r++)
       ppc_lwz(r, 1, FRAME_SAVE(r));
-   ppc_lwz(0, 1, FRAME + 4);
-   ppc_mtlr(0);
+   ppc_lwz(X0, 1, FRAME + 4);
+   ppc_mtlr(X0);
    ppc_addi(1, 1, FRAME);
    ppc_blr();
    // call(function = r12, arguments r4, r5): the context goes in r3, the cycle count to memory and back
    stub_call = J.P;
    TAG(CALL);
-   ppc_mflr(0);
-   ppc_stw(0, 1, FRAME_T0);
+   ppc_mflr(X0);
+   ppc_stw(X0, 1, FRAME_T0);
    STX(RCYC, OFF_CYC);
-   ppc_mr(3, RCTX);
-   ppc_mtctr(12);
+   ppc_mr(XV, RCTX);
+   ppc_mtctr(XF);
    ppc_bctrl();
    LDX(RCYC, OFF_CYC);
    LDX(RBUD, OFF_TGT);
-   ppc_lwz(0, 1, FRAME_T0);
-   ppc_mtlr(0);
+   ppc_lwz(X0, 1, FRAME_T0);
+   ppc_mtlr(X0);
    ppc_blr();
    // memory accesses
    TAG(MEM);
@@ -295,12 +278,7 @@ static void emit_stubs(void)
    if (J.P > STUB_WORDS)
       abort();
    cc_commit(0, J.buf, J.P);
-#if KR_MEASURE
-   {
-      const u32 st[KRPS_N] = { stub_run, stub_exit_pc, stub_call, stub_mem[0][1], J.P };
-      krprof_map_stubs(st);
-   }
-#endif
+   MEAS_MAP_STUBS();
 }
 
 /* Blocks discarded by another thread. The SCSP thread runs the SCU DMA that a sound request starts
@@ -334,31 +312,33 @@ int cc_ready(void)
 //////////////////////////////////////////////////////////////////////////////
 // Leaving and linking
 
-/* profiler (krprof.h): an exit records its site and cause on the way out (blocks compiled with krprof_on only) */
-void prof_exit(int cause)
+/* doNotInterrupt = 1 */
+void store_dni(void)
 {
-   if (!J_PROF)
-      return;
-   li32(11, (J.org + J.P) | ((u32)cause << 24));
-   ppc_lis(12, HA16(A((void *)&krprof_exit)));
-   ppc_stw(11, 12, LO16(A((void *)&krprof_exit)));
+   const int z = rget(X0);
+   ppc_li(z, 1);
+   ppc_stb(z, RCTX, OFF_DNI);
+   rput(z);
 }
 
 void exit_pc(u32 pc, int dni)
 {
-   li32(4, pc);
+   const int a = rget(XA);   /* handed to the exit stub */
+   li32(a, pc);
    if (dni)
-   {
-      ppc_li(0, 1);
-      ppc_stb(0, RCTX, OFF_DNI);
-   }
+      store_dni();
    jmp_abs(cc_base + stub_exit_pc * 4, 0);
+   rput(a);
 }
 
-/* call a C function of the context (the handler of an instruction, a test hook) */
+/* call a C function of the context (the handler of an instruction, a test hook); its other arguments, by the
+   signature, in XA and XB (held; given back) */
 void call_fn(void *fn, int sig)
 {
-   li32(12, fn_addr(fn, sig));
+   const u32 args = sig == KRPPC_SIG_CTX ? 0 : sig >= KRPPC_SIG_WR8 ? XBIT(XA) | XBIT(XB) : XBIT(XA);
+   const int f = rget(XF);
+   li32(f, fn_addr(fn, sig));
+   rcall(args | XBIT(f));
    jmp_abs(cc_base + stub_call * 4, 1);
 }
 
@@ -402,33 +382,129 @@ u32 link_rec(int k)
 
 u32 FASTCALL krppc_inject_hook(SH2_struct *sh, u32 index);
 
-static int emit_block(krblk *b)
+/* instruction i compiled natively (c cycles): its cycles, core 13's stop test after the first instruction, then the
+   link at the block's end or the loop test */
+static void block_native_end(const krblk *b, int i, int k, u32 pc, int last, int c)
 {
    const u32 dead = A(&b->dead);
+   int v, f, z;
+   cold_rec *r;
+
+   TAG(BODY);
+   ppc_addi(RCYC, RCYC, c);
+   TAG(CALL);
+   if (krppc_test && i == 0 && !last)
+   {
+      v = rget(XA);
+      li32(v, (u32)(b - krblk_pool_base(NULL)));
+      call_fn((void *)krppc_inject_hook, KRPPC_SIG_RD32);
+      J.abus_known = 0;
+      f = rget(XF);
+      z = rget(X0);
+      ppc_lis(f, HA16(dead));
+      ppc_lbz(z, f, LO16(dead));
+      ppc_cmpwi(z, 0);
+      rput2(f, z);
+      r = cold_new(EXIT_PC, bc_fwd(BO_FALSE, BI_CR0_EQ));
+      r->pc = pc + 2;
+      r->dni = sets_dni(k);
+   }
+   if (last)
+      end_link(pc + 2, sets_dni(k));
+   else if (!sets_dni(k) || J.slow)
+   {
+      // the loop test; after an instruction that set doNotInterrupt the loop goes on whatever the
+      // cycles, but a memory access may have stopped the block (budget register 0): leaving with
+      // doNotInterrupt set lets C go on the same way
+      TAG(TEST);
+      ppc_cmplw(RCYC, RBUD);
+      r = cold_new(EXIT_PC, bc_fwd(BO_FALSE, BI_CR0_LT));
+      r->pc = pc + 2;
+      r->dni = sets_dni(k);
+   }
+}
+
+/* after a handler that may change PC or discard the block (not a pure kind), before the next instruction */
+static void block_handler_tests(const krblk *b, u32 pc)
+{
+   const u32 dead = A(&b->dead);
+   int s1, s2, f, z;
+   cold_rec *r;
+
+   // the block goes on only if the handler stepped to the next instruction...
+   z = get_x(X0, OFF_PC);
+   ppc_xoris(z, z, (pc + 2) >> 16);
+   ppc_cmplwi(z, (pc + 2) & 0xFFFF);
+   rput(z);
+   r = cold_new(EXIT_MEM, bc_fwd(BO_FALSE, BI_CR0_EQ));
+   MEAS_CAUSE(r, KRX_PCHG);
+   // ...and did not discard this block
+   f = rget(XF);
+   z = rget(X0);
+   ppc_lis(f, HA16(dead));
+   ppc_lbz(z, f, LO16(dead));
+   ppc_cmpwi(z, 0);
+   rput2(f, z);
+   r = cold_new(EXIT_MEM, bc_fwd(BO_FALSE, BI_CR0_EQ));
+   MEAS_CAUSE(r, KRX_DEAD);
+   // the loop test: doNotInterrupt passes (and is cleared), else the cycle count
+   TAG(TEST);
+   z = rget(X0);
+   ppc_lbz(z, RCTX, OFF_DNI);
+   ppc_cmpwi(z, 0);
+   s1 = bc_fwd(BO_TRUE, BI_CR0_EQ);
+   ppc_li(z, 0);
+   ppc_stb(z, RCTX, OFF_DNI);
+   rput(z);
+   s2 = b_fwd();
+   patch(s1, J.P);
+   ppc_cmplw(RCYC, RBUD);
+   cold_new(EXIT_MEM, bc_fwd(BO_FALSE, BI_CR0_LT));
+   patch(s2, J.P);
+}
+
+/* instruction i left to its handler: the call, then the exit (the last one: returns 1) or the tests */
+static int block_handler(const krblk *b, int i, int k, u32 pc, int last)
+{
+   int v;
+
+   TAG(CALL);
+   v = rget(XA);
+   li32(v, pc);
+   put_x(v, OFF_PC);
+   call_fn((void *)b->fn[i], KRPPC_SIG_CTX);
+   J.abus_known = 0;
+   if (last)
+   {
+      TAG(STUB);
+      MEAS_EXIT(KRX_LASTH);
+      jmp_abs(cc_base + stub_exit * 4, 0);
+      return 1;
+   }
+   if (pure_kind(k))
+   {
+      TAG(TEST);
+      ppc_cmplw(RCYC, RBUD);
+      cold_new(EXIT_MEM, bc_fwd(BO_FALSE, BI_CR0_LT));
+      return 0;
+   }
+   block_handler_tests(b, pc);
+   return 0;
+}
+
+static int emit_block(krblk *b)
+{
    int i, nat = 0;
 
-   J.pcur = 0;
-   if (J_PROF & 2)   /* profile marker (bench profmark=1): the block's word index, for a sampler without the PC (Cemu) */
-   {
-      TAG(STUB);
-      li32(11, J.org);
-      ppc_lis(12, HA16(A((void *)&krprof_blk)));
-      ppc_stw(11, 12, LO16(A((void *)&krprof_blk)));
-   }
-   if (J_PROF)   /* the guest instruction count of the CPU (krprof_gi): this block's instructions per entry */
-   {
-      TAG(STUB);
-      ppc_lis(12, HA16(A((void *)&krprof_gi[b->cpu ? 1 : 0])));
-      ppc_lwz(11, 12, LO16(A((void *)&krprof_gi[b->cpu ? 1 : 0])));
-      ppc_addi(11, 11, b->n);
-      ppc_stw(11, 12, LO16(A((void *)&krprof_gi[b->cpu ? 1 : 0])));
-   }
+   MEAS_START();
+   MEAS_ENTRY(b);
    if (krppc_count_loops)
    {
       int rn, ds, cpi = count_loop(b, &rn, &ds);
       if (cpi)
          emit_count_loop(b, rn, cpi, ds);
    }
+   krppc_rc_insn_end();
    for (i = 0; i < b->n; i++)
    {
       const u32 insn = b->insn[i];
@@ -436,10 +512,9 @@ static int emit_block(krblk *b)
       const u32 pc = b->pc + 2 * i;
       const int last = i == b->n - 1;
       int c;
-      cold_rec *r;
 
-      KIND_START(k);
-      J.pcur = (u16)((k & 0xFF) | (i << 11));
+      krppc_rc_insn_end();
+      MEAS_INSN(k, i);
       if (last && (krblk_flags[insn] & KRBLK_END) && emit_branch(b, k, insn, pc))
       {
          nat++;
@@ -449,85 +524,20 @@ static int emit_block(krblk *b)
       if (c)
       {
          nat++;
-         TAG(BODY);
-         ppc_addi(RCYC, RCYC, c);
-         TAG(CALL);
-         if (krppc_test && i == 0 && !last)
-         {
-            li32(4, (u32)(b - krblk_pool_base(NULL)));
-            call_fn((void *)krppc_inject_hook, KRPPC_SIG_RD32);
-            J.abus_known = 0;
-            ppc_lis(12, HA16(dead));
-            ppc_lbz(0, 12, LO16(dead));
-            ppc_cmpwi(0, 0);
-            r = cold_new(EXIT_PC, bc_fwd(BO_FALSE, BI_CR0_EQ));
-            r->pc = pc + 2;
-            r->dni = sets_dni(k);
-         }
-         if (last)
-            end_link(pc + 2, sets_dni(k));
-         else if (!sets_dni(k) || J.slow)
-         {
-            // the loop test; after an instruction that set doNotInterrupt the loop goes on whatever the
-            // cycles, but a memory access may have stopped the block (budget register 0): leaving with
-            // doNotInterrupt set lets C go on the same way
-            TAG(TEST);
-            ppc_cmplw(RCYC, RBUD);
-            r = cold_new(EXIT_PC, bc_fwd(BO_FALSE, BI_CR0_LT));
-            r->pc = pc + 2;
-            r->dni = sets_dni(k);
-         }
+         block_native_end(b, i, k, pc, last, c);
          continue;
       }
-      TAG(CALL);
-      li32(4, pc);
-      STX(4, OFF_PC);
-      call_fn((void *)b->fn[i], KRPPC_SIG_CTX);
-      J.abus_known = 0;
-      if (last)
-      {
-         TAG(STUB);
-         prof_exit(KRX_LASTH);
-         jmp_abs(cc_base + stub_exit * 4, 0);
+      if (block_handler(b, i, k, pc, last))
          break;
-      }
-      if (pure_kind(k))
-      {
-         TAG(TEST);
-         ppc_cmplw(RCYC, RBUD);
-         cold_new(EXIT_MEM, bc_fwd(BO_FALSE, BI_CR0_LT));
-         continue;
-      }
-      {
-         int s1, s2;
-         // the block goes on only if the handler stepped to the next instruction...
-         LDX(0, OFF_PC);
-         ppc_xoris(0, 0, (pc + 2) >> 16);
-         ppc_cmplwi(0, (pc + 2) & 0xFFFF);
-         cold_new(EXIT_MEM, bc_fwd(BO_FALSE, BI_CR0_EQ))->pcause = KRX_PCHG;
-         // ...and did not discard this block
-         ppc_lis(12, HA16(dead));
-         ppc_lbz(0, 12, LO16(dead));
-         ppc_cmpwi(0, 0);
-         cold_new(EXIT_MEM, bc_fwd(BO_FALSE, BI_CR0_EQ))->pcause = KRX_DEAD;
-         // the loop test: doNotInterrupt passes (and is cleared), else the cycle count
-         TAG(TEST);
-         ppc_lbz(0, RCTX, OFF_DNI);
-         ppc_cmpwi(0, 0);
-         s1 = bc_fwd(BO_TRUE, BI_CR0_EQ);
-         ppc_li(0, 0);
-         ppc_stb(0, RCTX, OFF_DNI);
-         s2 = b_fwd();
-         patch(s1, J.P);
-         ppc_cmplw(RCYC, RBUD);
-         cold_new(EXIT_MEM, bc_fwd(BO_FALSE, BI_CR0_LT));
-         patch(s2, J.P);
-      }
    }
    // the exits and slow paths, out of line
-   KIND_NONE();
+   krppc_rc_insn_end();
+   MEAS_OUTLINE();
    for (i = 0; i < J.ncold; i++)
+   {
       emit_cold(&J.cold[i]);
+      krppc_rc_insn_end();
+   }
    return nat;
 }
 
@@ -536,10 +546,12 @@ static int emit_block(krblk *b)
 int krppc_compile(SH2_struct *sh, krblk *b)
 {
    int nat, k;
+   u32 *hot;
 
    (void)sh;
    if (yabsys.usecache || !cc_ready())   /* the cache emulation: memory goes through the cache lines */
       return -1;
+   hot = MEAS_HOT(b);
    mem_sync();
    if (cc_used + BUF_WORDS > cc_words)
    {
@@ -555,9 +567,11 @@ int krppc_compile(SH2_struct *sh, krblk *b)
    J.pc_mem = 0;
    J.abus_known = 0;
    J.abus_src = -1;
-   J.prof = krprof_on;
+   MEAS_BLOCK(hot);
    mirror_reset();
+   krppc_rc_begin();
    nat = emit_block(b);
+   krppc_rc_end();
    if (J.overflow)
       return -1;
    cc_commit(cc_used, J.buf, J.P);
@@ -578,27 +592,23 @@ int krppc_compile(SH2_struct *sh, krblk *b)
    return 1;
 }
 
+int krppc_compile_copy(SH2_struct *sh, krblk *b, u32 *words)
+{
+   const u32 at = cc_used;
+   const int r = krppc_compile(sh, b);
+   *words = r == 1 ? cc_used - at : 0;
+   return r;
+}
+
 u32 krppc_run(SH2_struct *sh, krblk *b)
 {
    u32 r;
    krppc_stats[KRPPC_ST_ENTERS]++;
    mem_sync();
    krppc_stop = 0;
-   if (UNLIKELY(krprof_on))   /* profiler: an exit through a block compiled without the profile leaves 0 */
-   {
-      krprof_exit = 0;
-      krprof_in_gen = 1;
-   }
+   MEAS_RUN_BEGIN();
    r = krppc_host_run(sh, b);
-#if KR_MEASURE
-   krprof_in_gen = 0;
-#endif
-   if (UNLIKELY(krl_on) && m0cnt[0])
-   {
-      KRL_TALLY(KRL_C_LOOP_RUNS, m0cnt[0]);
-      KRL_TALLY(KRL_C_LOOP_ITERS, m0cnt[1]);
-      m0cnt[0] = m0cnt[1] = 0;
-   }
+   MEAS_RUN_END();
    return r;
 }
 
@@ -753,9 +763,7 @@ void krppc_reset(void)
       krppc_probe_fold();
 #endif
       cc_used = STUB_WORDS;
-#if KR_MEASURE
-      krprof_map_reset();
-#endif
+      MEAS_MAP_RESET();
       YabThreadLock(defer_mtx);
       defer_n = 0;
       defer_full = 0;

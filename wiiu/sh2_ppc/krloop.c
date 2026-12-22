@@ -126,33 +126,35 @@ static int scan_lit(scan_state *a, int r, int sz, u32 addr)
    return 1;
 }
 
-/* one instruction of the loop body or its delay slot (pc: its address); 0 when it is not allowed */
-static int scan_insn(scan_state *a, u16 w, u32 pc, int dslot)
+static const int lsz[3] = { 1, 2, 4 };
+
+/* scan_insn by the word's top nibble: 0x0 nop, clrt, sett, movt, mov.x @(R0,Rm),Rn */
+static int scan_insn_0(scan_state *a, u16 w, int n, int m, int lo4, int lo8)
 {
-   const int n = (w >> 8) & 0xF, m = (w >> 4) & 0xF, lo4 = w & 0xF, lo8 = w & 0xFF;
-   static const int lsz[3] = { 1, 2, 4 };
-   krloop_sym g;
-   switch (w >> 12)
+   if (w == 0x0009 || w == 0x0008 || w == 0x0018)   /* nop clrt sett */
+      return 1;
+   if (lo8 == 0x29)                                  /* movt */
    {
-   case 0x0:
-      if (w == 0x0009 || w == 0x0008 || w == 0x0018)   /* nop clrt sett */
-         return 1;
-      if (lo8 == 0x29)                                  /* movt */
-      {
-         scan_set(a, n, LS_UNK, 0);
-         return 1;
-      }
-      if (lo4 >= 0xC && lo4 <= 0xE)                     /* mov.x @(R0,Rm),Rn */
-      {
-         if (!scan_load(a, lsz[lo4 - 0xC], &a->s[0], &a->s[m], 0))
-            return 0;
-         scan_use(a, 0);
-         scan_use(a, m);
-         scan_set(a, n, LS_UNK, 0);
-         return 1;
-      }
-      return 0;
-   case 0x2:
+      scan_set(a, n, LS_UNK, 0);
+      return 1;
+   }
+   if (lo4 >= 0xC && lo4 <= 0xE)                     /* mov.x @(R0,Rm),Rn */
+   {
+      if (!scan_load(a, lsz[lo4 - 0xC], &a->s[0], &a->s[m], 0))
+         return 0;
+      scan_use(a, 0);
+      scan_use(a, m);
+      scan_set(a, n, LS_UNK, 0);
+      return 1;
+   }
+   return 0;
+}
+
+/* 0x2, 0x3: two-register tests, compares and arithmetic */
+static int scan_insn_23(scan_state *a, u16 w, int n, int m, int lo4)
+{
+   if ((w >> 12) == 0x2)
+   {
       if (lo4 == 0x8 || lo4 == 0xC)                     /* tst cmp/str */
       {
          scan_use(a, n);
@@ -166,41 +168,142 @@ static int scan_insn(scan_state *a, u16 w, u32 pc, int dslot)
          return 1;
       }
       return 0;
+   }
+   if (lo4 == 0x0 || lo4 == 0x2 || lo4 == 0x3 || lo4 == 0x6 || lo4 == 0x7)   /* cmp/eq hs ge hi gt */
+   {
+      scan_use(a, n);
+      scan_use(a, m);
+      return 1;
+   }
+   if (lo4 == 0x8 || lo4 == 0xC)                     /* sub add */
+   {
+      scan_use(a, m);
+      scan_set(a, n, LS_UNK, 0);
+      return 1;
+   }
+   return 0;
+}
+
+/* 0x4: dt, cmp/pz, cmp/pl, shifts */
+static int scan_insn_4(scan_state *a, int n, int lo8)
+{
+   if (lo8 == 0x10)                                  /* dt */
+   {
+      if (a->dtw)
+         return 0;
+      a->dtw = (u16)(1u << n);
+      a->s[n].k = LS_UNK;
+      return 1;
+   }
+   if (lo8 == 0x11 || lo8 == 0x15)                   /* cmp/pz cmp/pl */
+   {
+      scan_use(a, n);
+      return 1;
+   }
+   if (lo8 == 0x00 || lo8 == 0x01 || lo8 == 0x20 || lo8 == 0x21 || lo8 == 0x08 || lo8 == 0x09 ||
+       lo8 == 0x18 || lo8 == 0x19 || lo8 == 0x28 || lo8 == 0x29)   /* shifts */
+   {
+      scan_set(a, n, LS_UNK, 0);
+      return 1;
+   }
+   return 0;
+}
+
+/* 0x6: mov.x @Rm,Rn and the register moves */
+static int scan_insn_6(scan_state *a, int n, int m, int lo4)
+{
+   krloop_sym g;
+
+   if (lo4 <= 0x2)                                   /* mov.x @Rm,Rn */
+   {
+      if (!scan_load(a, lsz[lo4], &a->s[m], NULL, 0))
+         return 0;
+      scan_use(a, m);
+      scan_set(a, n, LS_UNK, 0);
+      return 1;
+   }
+   if (lo4 == 0x3)                                   /* mov Rm,Rn */
+   {
+      g = a->s[m];
+      scan_use(a, m);
+      scan_set(a, n, LS_UNK, 0);
+      a->s[n] = g;
+      return 1;
+   }
+   if (lo4 >= 0x7 && lo4 != 0xA)                     /* not swap neg ext */
+   {
+      scan_use(a, m);
+      scan_set(a, n, LS_UNK, 0);
+      return 1;
+   }
+   return 0;
+}
+
+/* 0x8: mov.b/w @(disp,Rm),R0, cmp/eq #imm,R0 */
+static int scan_insn_8(scan_state *a, int n, int m, int lo4)
+{
+   if (n == 0x4 || n == 0x5)                         /* mov.b/w @(disp,Rm),R0 */
+   {
+      if (!scan_load(a, n == 4 ? 1 : 2, &a->s[m], NULL, lo4 * (n == 4 ? 1 : 2)))
+         return 0;
+      scan_use(a, m);
+      scan_set(a, 0, LS_UNK, 0);
+      return 1;
+   }
+   if (n == 0x8)                                     /* cmp/eq #imm,R0 */
+   {
+      scan_use(a, 0);
+      return 1;
+   }
+   return 0;
+}
+
+/* 0xC: the GBR loads, mova and the #imm,R0 forms */
+static int scan_insn_c(scan_state *a, u32 pc, int dslot, int n, int lo8)
+{
+   krloop_sym g;
+
+   if (n >= 0x4 && n <= 0x6)                         /* mov.x @(disp,GBR),R0 */
+   {
+      g.k = LS_GBR; g.r = 0; g.sz = 0; g.a = 0; g.off = 0;
+      if (!scan_load(a, lsz[n - 4], &g, NULL, lo8 * lsz[n - 4]))
+         return 0;
+      scan_set(a, 0, LS_UNK, 0);
+      return 1;
+   }
+   if (n == 0x7)                                     /* mova */
+   {
+      if (dslot)
+         return 0;
+      scan_set(a, 0, LS_CONST, ((pc + 4) & 0xFFFFFFFC) + lo8 * 4);
+      return 1;
+   }
+   if (n == 0x8)                                     /* tst #imm,R0 */
+   {
+      scan_use(a, 0);
+      return 1;
+   }
+   if (n >= 0x9 && n <= 0xB)                         /* and xor or #imm,R0 */
+   {
+      scan_set(a, 0, LS_UNK, 0);
+      return 1;
+   }
+   return 0;
+}
+
+/* one instruction of the loop body or its delay slot (pc: its address); 0 when it is not allowed */
+static int scan_insn(scan_state *a, u16 w, u32 pc, int dslot)
+{
+   const int n = (w >> 8) & 0xF, m = (w >> 4) & 0xF, lo4 = w & 0xF, lo8 = w & 0xFF;
+   switch (w >> 12)
+   {
+   case 0x0:
+      return scan_insn_0(a, w, n, m, lo4, lo8);
+   case 0x2:
    case 0x3:
-      if (lo4 == 0x0 || lo4 == 0x2 || lo4 == 0x3 || lo4 == 0x6 || lo4 == 0x7)   /* cmp/eq hs ge hi gt */
-      {
-         scan_use(a, n);
-         scan_use(a, m);
-         return 1;
-      }
-      if (lo4 == 0x8 || lo4 == 0xC)                     /* sub add */
-      {
-         scan_use(a, m);
-         scan_set(a, n, LS_UNK, 0);
-         return 1;
-      }
-      return 0;
+      return scan_insn_23(a, w, n, m, lo4);
    case 0x4:
-      if (lo8 == 0x10)                                  /* dt */
-      {
-         if (a->dtw)
-            return 0;
-         a->dtw = (u16)(1u << n);
-         a->s[n].k = LS_UNK;
-         return 1;
-      }
-      if (lo8 == 0x11 || lo8 == 0x15)                   /* cmp/pz cmp/pl */
-      {
-         scan_use(a, n);
-         return 1;
-      }
-      if (lo8 == 0x00 || lo8 == 0x01 || lo8 == 0x20 || lo8 == 0x21 || lo8 == 0x08 || lo8 == 0x09 ||
-          lo8 == 0x18 || lo8 == 0x19 || lo8 == 0x28 || lo8 == 0x29)   /* shifts */
-      {
-         scan_set(a, n, LS_UNK, 0);
-         return 1;
-      }
-      return 0;
+      return scan_insn_4(a, n, lo8);
    case 0x5:                                            /* mov.l @(disp,Rm),Rn */
       if (!scan_load(a, 4, &a->s[m], NULL, lo4 * 4))
          return 0;
@@ -208,29 +311,7 @@ static int scan_insn(scan_state *a, u16 w, u32 pc, int dslot)
       scan_set(a, n, LS_UNK, 0);
       return 1;
    case 0x6:
-      if (lo4 <= 0x2)                                   /* mov.x @Rm,Rn */
-      {
-         if (!scan_load(a, lsz[lo4], &a->s[m], NULL, 0))
-            return 0;
-         scan_use(a, m);
-         scan_set(a, n, LS_UNK, 0);
-         return 1;
-      }
-      if (lo4 == 0x3)                                   /* mov Rm,Rn */
-      {
-         g = a->s[m];
-         scan_use(a, m);
-         scan_set(a, n, LS_UNK, 0);
-         a->s[n] = g;
-         return 1;
-      }
-      if (lo4 >= 0x7 && lo4 != 0xA)                     /* not swap neg ext */
-      {
-         scan_use(a, m);
-         scan_set(a, n, LS_UNK, 0);
-         return 1;
-      }
-      return 0;
+      return scan_insn_6(a, n, m, lo4);
    case 0x7:                                            /* add #imm,Rn */
       a->addw |= (u16)(1u << n);
       a->add[n] += (s8)lo8;
@@ -238,49 +319,11 @@ static int scan_insn(scan_state *a, u16 w, u32 pc, int dslot)
          a->s[n].off += (s8)lo8;
       return 1;
    case 0x8:
-      if (n == 0x4 || n == 0x5)                         /* mov.b/w @(disp,Rm),R0 */
-      {
-         if (!scan_load(a, n == 4 ? 1 : 2, &a->s[m], NULL, lo4 * (n == 4 ? 1 : 2)))
-            return 0;
-         scan_use(a, m);
-         scan_set(a, 0, LS_UNK, 0);
-         return 1;
-      }
-      if (n == 0x8)                                     /* cmp/eq #imm,R0 */
-      {
-         scan_use(a, 0);
-         return 1;
-      }
-      return 0;
+      return scan_insn_8(a, n, m, lo4);
    case 0x9:                                            /* mov.w @(disp,PC),Rn */
       return !dslot && scan_lit(a, n, 2, pc + 4 + lo8 * 2);
    case 0xC:
-      if (n >= 0x4 && n <= 0x6)                         /* mov.x @(disp,GBR),R0 */
-      {
-         g.k = LS_GBR; g.r = 0; g.sz = 0; g.a = 0; g.off = 0;
-         if (!scan_load(a, lsz[n - 4], &g, NULL, lo8 * lsz[n - 4]))
-            return 0;
-         scan_set(a, 0, LS_UNK, 0);
-         return 1;
-      }
-      if (n == 0x7)                                     /* mova */
-      {
-         if (dslot)
-            return 0;
-         scan_set(a, 0, LS_CONST, ((pc + 4) & 0xFFFFFFFC) + lo8 * 4);
-         return 1;
-      }
-      if (n == 0x8)                                     /* tst #imm,R0 */
-      {
-         scan_use(a, 0);
-         return 1;
-      }
-      if (n >= 0x9 && n <= 0xB)                         /* and xor or #imm,R0 */
-      {
-         scan_set(a, 0, LS_UNK, 0);
-         return 1;
-      }
-      return 0;
+      return scan_insn_c(a, pc, dslot, n, lo8);
    case 0xD:                                            /* mov.l @(disp,PC),Rn */
       return !dslot && scan_lit(a, n, 4, ((pc + 4) & 0xFFFFFFFC) + lo8 * 4);
    case 0xE:                                            /* mov #imm,Rn */

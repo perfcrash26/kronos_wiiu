@@ -113,6 +113,12 @@ int krblk_notify_needed(u32 start, u32 length);
 /* for the recompiler: the block pool (and its size in bytes when bytes is not NULL), discarding a block */
 krblk *krblk_pool_base(u32 *bytes);
 void krblk_discard(krblk *b);
+/* for the tests: the block a lookup of pc on that CPU finds now, NULL when it would build one */
+krblk *krblk_at(SH2_struct *sh, u32 pc);
+/* every block goes (and the code area is emptied): state loads, a full pool or code area, measurement replays */
+void krblk_flush_all(void);
+/* for the tests: pool slots in use (index 0 never) */
+u32 krblk_pool_used(void);
 
 /* What sh2int.c lends this core (defined at its end): its tables and hooks, all static there */
 typedef struct

@@ -56,6 +56,10 @@ extern int krppc_bus_fix, krppc_count_loops;
 int krppc_selftest(char *msg, unsigned size);
 /* compile b; 1 done, 0 the code cache is full, -1 the block is not compiled (runs by its handlers) */
 int krppc_compile(SH2_struct *sh, krblk *b);
+/* compile b, a copy no table or link list holds (a measurement replay, krreplay.h): as krppc_compile, and *words gets
+   the size of its code. Its direct jumps are never linked, so every way out of it returns to the caller of krppc_run
+   (the link record it returns is void). It gets no hotness counter. */
+int krppc_compile_copy(SH2_struct *sh, krblk *b, u32 *words);
 /* run the compiled block at b (cycles < target or doNotInterrupt has been tested and doNotInterrupt cleared).
    Returns 0, or the link record of the direct jump the code left by: the caller passes it to krppc_link
    with the block it runs next, if that is the next thing it does (same flush generation). */
@@ -114,6 +118,14 @@ extern const u32 *krppc_sim_owner;
 extern u32 krppc_sim_words;
 extern u64 krppc_sim_mem[2][2];
 void krppc_probe_fold(void);
+/* codegen golden (H13): called with every image the code generator commits (org 0 and b NULL: the stubs, else block b, before
+   any link patches it): words, simulator tags, instruction kinds, profile meta, word count */
+typedef void (*krppc_commit_fn)(u32 org, const krblk *b, const u32 *words, const u8 *tags, const u16 *kinds, const u16 *meta, int n);
+extern krppc_commit_fn krppc_sim_commit_hook;
+extern u32 krppc_sim_stub_words;   /* the stubs' size (words from 0) */
+extern u32 krppc_sim_stub_fns;    /* functions registered by then (krppc_sim_fn: the stubs' memory functions) */
+int krppc_sim_fn_count(void);
+void krppc_sim_fn_truncate(int n);   /* forget the functions registered after the first n (H13) */
 #endif
 
 #else
@@ -123,6 +135,7 @@ static INLINE void krppc_reset(void) { }
 static INLINE void krppc_discarded(krblk *b) { (void)b; }
 static INLINE int krppc_reclaim(krblk *b) { (void)b; return 1; }
 static INLINE int krppc_compile(SH2_struct *sh, krblk *b) { (void)sh; (void)b; return -1; }
+static INLINE int krppc_compile_copy(SH2_struct *sh, krblk *b, u32 *words) { (void)sh; (void)b; *words = 0; return -1; }
 static INLINE u32 krppc_run(SH2_struct *sh, krblk *b) { (void)sh; (void)b; return 0; }
 static INLINE void krppc_link(u32 rec, krblk *target) { (void)rec; (void)target; }
 #define krppc_pending 0
