@@ -41,7 +41,16 @@ typedef struct {
     int mem_hash;
     int present_on, shot_every, shot_from, gpu_ts, ledger_on;
     int probe_on;	/* probe=0|1 */
+    int census_on, census_from;	/* census=0|1 censusfrom=<frame> (krcensus.h) */
+    int hot_on;	/* hot=0|1: block hotness counters (wiiu/sh2_ppc/krhot.h), HOT lines + <dir>/hot_<label>.txt */
+    int replay_n, replay_at;	/* jitreplay=<n> jitreplayat=<frame>: warm/cold replay of the n hottest blocks (wiiu/measure/krreplay.h) */
+    char lockstep[200];	/* lockstep=w:<file> / W:<file> (links on) / r:<file>: H6 (wiiu/measure/krlock.h), KRLOCK lines */
+    char play[200];	/* play=w:<file>: H16, what reaches the SH-2s from outside (wiiu/measure/krplay.h), KRPLAY line */
+    char prog[200];	/* prog=<image>, with play=: an own SH-2 program instead of the game (wiiu/measure/krprog.h) */
+    int flow_on;	/* flow=1: control flow at block ends, cores 10/11 (wiiu/measure/krflow.h), FLOW lines */
+    int jdump_on;	/* jitdump=1 (x86 simulator, with probe=1): every compiled block's words and counts to <dir>/jit_<label>.txt */
     int prof_on, prof_mark;	/* prof=0|1 profmark=0|1 (krprof.h) */
+    int gap_on;	/* gap=0|1: Wii U thread census per run, gap_<label>.txt (bench_prof.c) */
     int sched_mode, sched_q, hot_w, w_poll;	/* sched=0|1|2 q=<n> hotw=<n> (krsched.h) */
     /* wonce= regcut= wlog= wlogg= dmaev= (m2a=1: 1 1 1 32 1); gsched=1: the per-game table (krsched.c) */
     int w_once, reg_cut, w_log, w_log_g, dma_ev, g_sched;
@@ -51,9 +60,12 @@ typedef struct {
        "timing" line applies when the run sets none of sched= gsched= timing= itself. */
     int timing_mode, q_set, sched_keys;
     char watch_list[1024];	/* watch=m<hex>,s<hex>,...: seed pages a CPU watches */
-    int gx_inv;	/* gxinv=<n>: GX2 invalidate mode before sampling a rendered texture (Cemu experiment, gx.h) */
+    int gx_inv;	/* gxinv=<n>: the renderer's debug switches (wiiu/video/gxr_gpu.h gxr_dbg_set) */
+    int pres_mode;	/* pres=0|1|2: frame pacing (wiiu/video/gxr_present.h: block, replace, drop) */
+    int tv_size;	/* tv=0..3: TV picture size (gxcore gxc_present_set_tv: auto, 1080p, 720p, 480p) */
     int scu_idle_on;	/* scuidle=0|1: the SCU DSP idle-loop skip (exact fast path) */
     int scsp_sync_on;	/* scspsync=0|1: wait for the sound frame at the first sound access */
+    int scsp_req_on;	/* scspreq=0|1: the SCU sound-request sites wait only if the sound frame can raise one */
     int shot_ppm;
     int save_at, state_check, save_reload;	/* savereload=1: load the saved state back at once */
     int memdump_at;
@@ -62,6 +74,7 @@ typedef struct {
     char audio_dump[64];
     char save_name[64], load_name[64];
     int sampler_hz, spinners_on, watchdog_on, prof_start;
+    int why_from;	/* why=<frame>: F5, why each block is compiled (krwhy.h), from that frame; -1 off */
     int runs_per_launch;	/* runsperlaunch=N (config.txt), see the key list */
     struct { int frame, id, len; } press[MAX_PRESS];
     int n_press;
@@ -71,10 +84,13 @@ typedef struct {
     int dma_fast;	/* dmafast=0|1 (wiiu/core/scu_dma.c) */
     int jit_evict;	/* jitevict=0|1 */
     int jit_bus, jit_loop;	/* jitbus=0|1 (C reads that leave the bus flag clear end no block run), jitloop=0|1 (closed-form count loops) */
+    int f4l;		/* f4l=0|1: closed form of poll loops (krppc_poll_loops, F4L) */
+    int jit_jc;	/* jitjc=0|1 (the jump cache: jumps through a register look their target up in generated code) */
     int jit_mac, jit_reuse;	/* jitmac=0|1, jitreuse=0|1 (A/B of the two) */
+    int f5;	/* f5=0|1: F5, a discarded compiled block taken back when its words are the same (krblk.h krblk_revive); default 1 */
     int jit_selftest;	/* jitselftest=1: run it after the first frame (a JITSELFTEST line; it flushes the recompiler) */
     int cpu_every;	/* cpuevery=<n>: a CPU line (both SH-2s, CD block registers) every n frames */
-    int shader_cache_on;	/* shadercache=0|1 (config.txt): compiled shaders kept in <dir>/shaders */
+    int shaders_text;	/* shsrc=0|1 (config.txt, per launch): compile the GLSL text, not the offline .gsh (diag builds) */
     time_t fixed_time;	/* time=<epoch seconds> */
 } bench_cfg;
 extern bench_cfg cfg;

@@ -18,6 +18,11 @@
 #include <coreinit/time.h>
 #include "bench_wiiu.h"
 #include "krprof.h"	/* the guest profiler takes the emulation core's samples (prof=1) */
+#include "krledger.h"	/* gap=1: krl_phase, krl_cur_sh2 */
+#include <coreinit/debug.h>
+#include <coreinit/memorymap.h>
+#include <coreinit/interrupts.h>
+#include <stdlib.h>
 
 void blog(const char *fmt, ...);
 
@@ -170,13 +175,294 @@ static uint32_t samp_sys_caller(OSContext *ctx, uint32_t lr)
     return 1;
 }
 
+/* ---- who has core 1 when the emulation thread does not (gap=1) ----
+ * census   at the run's start and end (any run, no sampler needed): every thread of the process (the active list),
+ *          its priority, affinity, state and run time per core (OSContext coretime, OSThread coreTimeConsumedNs,
+ *          wakeCount): core-1 time by thread without any sampling
+ * classes  every emulation-core sample by (current thread is the emulation thread, the alarm's context is the
+ *          emulation thread's OSContext, r1 in the emulation thread's stack) x the SH-2 running (krl_cur_sh2)
+ * records  each sample outside the emulation thread's own context (current thread not it, or r1 not on its stack):
+ *          the interrupted srr0 / lr / srr1 / r1, the current thread and the context pointer, the emulation thread's
+ *          saved context (srr0, lr, r1, state) with a back-chain walk on its stack (where it is blocked), and a short
+ *          walk on the current thread's stack
+ * alarm    the callback's own time and the interval between callbacks (a late alarm = interrupts were off)
+ * Dumped to <bench dir>/gap_<label>.txt. */
+int bench_prof_gap;
+#define GREC_N 16384
+#define GECH 8
+#define GOCH 4
+typedef struct {
+    uint32_t t, cur, ctx, pc, lr, srr1, sp, fl;	/* fl: who | cls << 2 | in_gen << 5 | phase << 8 | outer << 16 | estate << 24 */
+    uint32_t epc, elr, esp, ech[GECH], och[GOCH];
+} grec;
+static grec g_rec[GREC_N];
+static volatile uint32_t g_nrec, g_nskip;
+static uint32_t g_cls[8][3];	/* [cur==emu | ctx==emu ctx << 1 | sp in emu stack << 2][who] */
+#define GTHR_N 32
+static uint32_t g_thr[GTHR_N], g_thr_cnt[GTHR_N][3], g_thr_lost;	/* samples by current thread x who */
+#define GHIST_N 200	/* alarm intervals in 25 us buckets */
+static uint32_t g_hist[GHIST_N + 1], g_last_tick, g_cost_max;
+static uint64_t g_cost;	/* ticks inside samp_cb on the emulation core */
+static uint32_t g_ncb;
+
+typedef struct {
+    OSThread *t;
+    uint64_t ct0[3], ct1[3], st0, st1, cons0, cons1, wake0, wake1;
+    uint32_t state0, state1;
+    int ends;
+} gcen;
+#define GCEN_N 128
+static gcen g_cen[GCEN_N];
+static int g_ncen, g_cen_trunc;
+static OSTime g_cen_t0, g_cen_t1;
+static uint32_t g_cen_tb0, g_cen_tb1;
+
+static uint32_t g_rd(uint32_t a, uint32_t lo, uint32_t hi, int *ok)
+{
+    if (a < lo || a + 8 > hi || (a & 3)) {
+        *ok = 0;
+        return 0;
+    }
+    return *(volatile uint32_t *)(uintptr_t)a;
+}
+
+/* return addresses up the back chain from sp, inside [lo, hi) */
+static void g_walk(uint32_t sp, uint32_t lo, uint32_t hi, uint32_t *out, int n)
+{
+    int k, ok = 1;
+    for (k = 0; k < n; k++)
+        out[k] = 0;
+    for (k = 0; k < n; k++) {
+        const uint32_t next = g_rd(sp, lo, hi, &ok);
+        if (!ok || next <= sp)
+            return;
+        out[k] = g_rd(next + 4, lo, hi, &ok);
+        if (!ok) {
+            out[k] = 0;
+            return;
+        }
+        sp = next;
+    }
+}
+
+static void g_stack_of(const OSThread *t, uint32_t *lo, uint32_t *hi)
+{
+    uint32_t a = (uint32_t)(uintptr_t)t->stackStart, b = (uint32_t)(uintptr_t)t->stackEnd;
+    *lo = a < b ? a : b;
+    *hi = a < b ? b : a;
+}
+
+static uint32_t g_unswap(uint32_t v)	/* Cemu keeps the alarm context's words byte-swapped (bench samp_cb) */
+{
+    return (v & 3) ? __builtin_bswap32(v) : v;
+}
+
+static uint32_t g_unswap_sp(uint32_t v)	/* a stack pointer: user memory lies in 0x10000000-0x50000000 */
+{
+    return v < 0x01000000 || v >= 0x60000000 ? __builtin_bswap32(v) : v;
+}
+
+/* a back-chain walk from sp on a stack of unknown bounds: every word read must be in a mapped page, at most 64 KB up */
+static void g_walk_mapped(uint32_t sp, uint32_t *out, int n)
+{
+    const uint32_t hi = sp + 0x10000;
+    uint32_t page = 0;
+    int k;
+    for (k = 0; k < n; k++)
+        out[k] = 0;
+    if (sp < 0x01000000 || sp >= 0xF0000000 || (sp & 3))
+        return;
+    for (k = 0; k < n; k++) {
+        uint32_t next, a;
+        if ((sp & ~0xFFFu) != page) {
+            if (!OSEffectiveToPhysical(sp & ~0xFFFu))
+                return;
+            page = sp & ~0xFFFu;
+        }
+        next = *(volatile uint32_t *)(uintptr_t)sp;
+        if (next <= sp || next + 8 > hi || (next & 3))
+            return;
+        a = (next + 4) & ~0xFFFu;
+        if (a != page && !OSEffectiveToPhysical(a))
+            return;
+        out[k] = *(volatile uint32_t *)(uintptr_t)(next + 4);
+        sp = next;
+    }
+}
+
+static void gap_sample(OSContext *ctx)
+{
+    OSThread *cur = OSGetCurrentThread(), *emu = samp_emu_thread;
+    const uint32_t tick = (uint32_t)OSGetTick();
+    uint32_t sp = g_unswap_sp(ctx->gpr[1]), who, cls, i;
+    if (g_ncb++) {
+        uint32_t us = (uint32_t)OSTicksToMicroseconds(tick - g_last_tick), b = us / 25;
+        g_hist[b < GHIST_N ? b : GHIST_N]++;
+    }
+    g_last_tick = tick;
+    {
+        int w = 0;
+        krl_guest_pc(&w);
+        who = (uint32_t)w & 3;
+        if (who > 2)
+            who = 0;
+    }
+    cls = (cur == emu) | (ctx == (OSContext *)emu) << 1 | (sp >= samp_stk_lo && sp < samp_stk_hi) << 2;
+    g_cls[cls][who]++;
+    const uint32_t ckey = cur ? (uint32_t)(uintptr_t)cur : 1;	/* 1: no current thread */
+    for (i = 0; i < GTHR_N; i++) {
+        if (g_thr[i] == ckey) {
+            g_thr_cnt[i][who]++;
+            break;
+        }
+        if (!g_thr[i]) {
+            g_thr[i] = ckey;
+            g_thr_cnt[i][who]++;
+            break;
+        }
+    }
+    if (i == GTHR_N)
+        g_thr_lost++;
+    if (cls == 7 || cls == 5)	/* the emulation thread on its own stack: not a gap sample */
+        return;
+    if (g_nrec >= GREC_N) {
+        g_nskip++;
+        return;
+    }
+    {
+        grec *r = &g_rec[g_nrec++];
+        uint32_t lo, hi;
+        r->t = tick;
+        r->cur = (uint32_t)(uintptr_t)cur;
+        r->ctx = (uint32_t)(uintptr_t)ctx;
+        r->pc = g_unswap(ctx->srr0);
+        r->lr = g_unswap(ctx->lr);
+        r->srr1 = ctx->srr1;
+        r->sp = sp;
+        r->fl = who | cls << 2 | (krprof_in_gen ? 1u << 5 : 0) | (uint32_t)(krl_phase & 63) << 8 |
+                (uint32_t)(krl_phase_outer & 63) << 16 | (uint32_t)(emu->state & 0xFF) << 24;
+        r->epc = g_unswap(emu->context.srr0);
+        r->elr = g_unswap(emu->context.lr);
+        r->esp = g_unswap_sp(emu->context.gpr[1]);
+        g_walk(r->esp, samp_stk_lo, samp_stk_hi, r->ech, GECH);
+        if (cur && cur != emu && ((const OSContext *)cur)->tag == OS_CONTEXT_TAG) {
+            g_stack_of(cur, &lo, &hi);
+            g_walk(sp, lo, hi, r->och, GOCH);
+        } else	/* the emulation thread with r1 off its stack (an interrupt / kernel context?), or no thread */
+            g_walk_mapped(sp, r->och, GOCH);
+    }
+}
+
+/* run time of t on core c so far (a running thread's current stint added) */
+static void g_census_read(OSThread *t, uint64_t *ct, uint64_t *st, uint64_t *cons, uint64_t *wake, uint32_t *state)
+{
+    int c;
+    for (c = 0; c < 3; c++)
+        ct[c] = t->context.coretime[c];
+    *st = t->context.starttime;
+    *cons = t->coreTimeConsumedNs;
+    *wake = t->wakeCount;
+    *state = (uint32_t)t->state | (uint32_t)t->priority << 8 | (uint32_t)(t->attr & 7) << 16 | (uint32_t)t->basePriority << 24;
+}
+
+/* the process's threads: from the current one back to the head of the active list, then forward */
+static int g_census_list(OSThread **out, int max)
+{
+    OSThread *t = OSGetCurrentThread(), *p;
+    int n = 0, k;
+    for (k = 0; k < 512 && (p = t->activeLink.prev) && p->tag == OS_THREAD_TAG && p != OSGetCurrentThread(); k++)
+        t = p;
+    p = t;	/* a circular list ends where it started */
+    for (k = 0; t && t->tag == OS_THREAD_TAG && n < max && k < 512 && (k == 0 || t != p); k++, t = t->activeLink.next)
+        out[n++] = t;
+    return n;
+}
+
+static void g_census_start(void)
+{
+    static OSThread *list[GCEN_N];
+    int n, i;
+    const uint32_t lvl = OSDisableInterrupts();
+    n = g_census_list(list, GCEN_N);
+    g_cen_t0 = OSGetSystemTime();
+    g_cen_tb0 = (uint32_t)OSGetTick();
+    for (i = 0; i < n; i++) {
+        gcen *e = &g_cen[i];
+        memset(e, 0, sizeof(*e));
+        e->t = list[i];
+        g_census_read(list[i], e->ct0, &e->st0, &e->cons0, &e->wake0, &e->state0);
+    }
+    OSRestoreInterrupts(lvl);
+    g_ncen = n;
+    g_cen_trunc = n == GCEN_N;
+}
+
+static void g_census_end(void)
+{
+    static OSThread *list[GCEN_N];
+    int n, i, j;
+    const uint32_t lvl = OSDisableInterrupts();
+    n = g_census_list(list, GCEN_N);
+    g_cen_t1 = OSGetSystemTime();
+    g_cen_tb1 = (uint32_t)OSGetTick();
+    for (i = 0; i < n; i++) {
+        gcen *e = NULL;
+        for (j = 0; j < g_ncen; j++)
+            if (g_cen[j].t == list[i]) {
+                e = &g_cen[j];
+                break;
+            }
+        if (!e && g_ncen < GCEN_N) {	/* new since the start */
+            e = &g_cen[g_ncen++];
+            memset(e, 0, sizeof(*e));
+            e->t = list[i];
+            e->ends = 2;
+        }
+        if (!e)
+            continue;
+        e->ends |= 1;
+        g_census_read(list[i], e->ct1, &e->st1, &e->cons1, &e->wake1, &e->state1);
+    }
+    OSRestoreInterrupts(lvl);
+}
+
+void bench_prof_gap_reset(void)
+{
+    memset(g_cls, 0, sizeof(g_cls));
+    memset(g_thr, 0, sizeof(g_thr));
+    memset(g_thr_cnt, 0, sizeof(g_thr_cnt));
+    memset(g_hist, 0, sizeof(g_hist));
+    g_thr_lost = g_nrec = g_nskip = g_ncb = g_cost_max = 0;
+    g_cost = 0;
+    g_ncen = 0;
+}
+
+static void samp_cb_body(OSAlarm *alarm, OSContext *ctx);
+
 static void samp_cb(OSAlarm *alarm, OSContext *ctx)
+{
+    uint32_t t0;
+    if (!samp_active || !ctx)
+        return;
+    if (OSGetCoreId() % 3 != samp_emu_core) {
+        samp_cb_body(alarm, ctx);
+        return;
+    }
+    t0 = (uint32_t)OSGetTick();
+    if (bench_prof_gap)
+        gap_sample(ctx);
+    samp_cb_body(alarm, ctx);
+    t0 = (uint32_t)OSGetTick() - t0;
+    g_cost += t0;
+    if (t0 > g_cost_max)
+        g_cost_max = t0;
+}
+
+static void samp_cb_body(OSAlarm *alarm, OSContext *ctx)
 {
     uint32_t pc, lr;
     int emu;
     (void)alarm;
-    if (!samp_active || !ctx)
-        return;
     emu = OSGetCoreId() % 3 == samp_emu_core;
     if (emu && krprof_on) {	/* profiler (krprof.h): only the guest profile, the tables below stay empty */
         pc = ctx->srr0;
@@ -367,6 +653,11 @@ void bench_prof_exit(void)
 
 void bench_prof_start(int hz, int spinners, int watchdog)
 {
+    if (bench_prof_gap) {	/* gap=1: the thread census (any run) and the sampler's gap tables */
+        samp_emu_thread = OSGetCurrentThread();
+        bench_prof_gap_reset();
+        g_census_start();
+    }
     if (spinners && !spin_on) {
         spinners_start();
         mark_time = OSGetSystemTime();
@@ -425,6 +716,8 @@ void bench_prof_start(int hz, int spinners, int watchdog)
  * watchdog keeps running until the app exits */
 void bench_prof_stop(const char *label)
 {
+    if (bench_prof_gap && g_ncen)
+        g_census_end();
     if (samp_active) {
         samp_active = 0;
         OSCancelAlarm(&samp_alarm);
@@ -466,4 +759,172 @@ void bench_prof_stop(const char *label)
     }
     spin_stop = 1;
     spin_on = 0;
+}
+
+/* ---- the gap file ---- */
+
+static void g_name(FILE *f, const OSThread *t)
+{
+    const char *n = t && t->tag == OS_THREAD_TAG ? t->name : NULL;
+    char buf[64];
+    int i;
+    if (!t) {
+        fprintf(f, "(none)");
+        return;
+    }
+    if (!n) {
+        fprintf(f, t->tag == OS_THREAD_TAG ? "(unnamed)" : "(not a thread)");
+        return;
+    }
+    for (i = 0; i < (int)sizeof(buf) - 1 && n[i]; i++)
+        buf[i] = n[i] >= ' ' && n[i] < 127 ? n[i] : '?';
+    buf[i] = 0;
+    fprintf(f, "%s", buf);
+}
+
+/* coreinit and a few other system exports: offline, a system PC is named by the nearest one below it. The modules
+   stay acquired: in Cemu, OSDynLoad_Release of an HLE library the app also uses runs its unload entry and resets it
+   (gx2.rpl: GX2's retire timestamp back to 0, so the renderer's older fences never retire and its render thread
+   waited forever). The console only drops a reference. */
+static void g_anchors(FILE *f)
+{
+    static const char *const core[] = { "DCFlushRange", "DCInvalidateRange", "DCStoreRange", "ICInvalidateRange",
+        "OSBlockMove", "OSBlockSet", "memcpy", "memset", "OSGetSystemTime", "OSGetTime", "OSGetTick", "OSGetSystemTick",
+        "OSFastMutex_Lock", "OSFastMutex_Unlock", "OSFastCond_Wait", "OSFastCond_Signal", "OSLockMutex", "OSUnlockMutex",
+        "OSTryLockMutex", "OSWaitCond", "OSSignalCond", "OSSignalEvent", "OSWaitEvent", "OSWaitEventWithTimeout",
+        "OSResetEvent", "OSWaitSemaphore", "OSSignalSemaphore", "OSSwitchSecCodeGenMode", "OSCodegenCopy",
+        "OSGetCodegenVirtAddrRange", "OSSleepTicks", "OSYieldThread", "__OSLockScheduler", "__OSUnlockScheduler",
+        "OSDisableInterrupts", "OSRestoreInterrupts", "OSUninterruptibleSpinLock_Acquire",
+        "OSUninterruptibleSpinLock_Release", "OSGetCurrentThread", "OSGetCoreId", "MEMAllocFromExpHeapEx",
+        "MEMFreeToExpHeap", "MEMAllocFromDefaultHeapEx", "OSSetAlarm", "OSSetPeriodicAlarm", "OSCancelAlarm",
+        "OSWaitAlarm", "OSSendMessage", "OSReceiveMessage", "OSResumeThread", "OSSuspendThread", "OSSleepThread",
+        "OSWakeupThread", "OSExitThread", "OSTestThreadCancel", "OSGetSymbolName", "OSReport", "OSConsoleWrite",
+        "OSCompareAndSwapAtomic", "OSMemoryBarrier", "IOS_Open", "IOS_Ioctl", "IOS_Ioctlv", "IOS_IoctlAsync",
+        "IOS_IoctlvAsync", "FSReadFile", "FSGetStat", "OSDynLoad_FindExport", "OSGetThreadSpecific",
+        "__OSGetProcessSD", "OSIsInterruptEnabled", "OSSetInterruptHandler", "OSDriver_Register", NULL };
+    static const char *const snd[] = { "AXInit", "AXInitWithParams", "AXQuit", "AXRegisterAppFrameCallback",
+        "AXGetVoiceOffsets", "AXSetVoiceState", "AXVoiceBegin", "AXVoiceEnd", "AXSetVoiceSrcRatio",
+        "AXSetVoiceCurrentOffset", "AXRmtGetSamples", NULL };
+    static const char *const gx2[] = { "GX2Init", "GX2Flush", "GX2DrawDone", "GX2WaitForVsync", "GX2WaitForFlip",
+        "GX2SwapScanBuffers", "GX2CopyColorBufferToScanBuffer", "GX2WaitTimeStamp", "GX2GetLastSubmittedTimeStamp",
+        "GX2SetContextState", "GX2DrawEx", "GX2Invalidate", NULL };
+    static const char *const net[] = { "socket", "sendto", "recvfrom", "send", "select", "socketclose", NULL };
+    static const struct { const char *rpl; const char *const *names; } mods[] = {
+        { "coreinit.rpl", core }, { "sndcore2.rpl", snd }, { "gx2.rpl", gx2 }, { "nsysnet.rpl", net } };
+    static OSDynLoad_Module held[sizeof(mods) / sizeof(mods[0])];	/* acquired once, never released */
+    unsigned m;
+    for (m = 0; m < sizeof(mods) / sizeof(mods[0]); m++) {
+        OSDynLoad_Module h;
+        int k;
+        if (!held[m] && OSDynLoad_Acquire(mods[m].rpl, &held[m]) != OS_DYNLOAD_OK)
+            held[m] = NULL;
+        if (!(h = held[m]))
+            continue;
+        for (k = 0; mods[m].names[k]; k++) {
+            void *a = NULL;
+            if (OSDynLoad_FindExport(h, OS_DYNLOAD_EXPORT_FUNC, mods[m].names[k], &a) == OS_DYNLOAD_OK && a)
+                fprintf(f, "K24G anchor %s %08x %s\n", mods[m].rpl, (unsigned)(uintptr_t)a, mods[m].names[k]);
+        }
+    }
+}
+
+/* system addresses in the records, named by OSGetSymbolName (once each) */
+#define GSYM_N 4096
+static uint32_t g_sym[GSYM_N];
+static int g_nsym;
+static void g_sym_add(uint32_t a)
+{
+    uint32_t i, n;
+    if (a < 0x01000000 || a >= 0x02000000)
+        return;
+    a &= ~3u;
+    for (i = (a >> 2) * 2654435761u % GSYM_N, n = 0; n < GSYM_N; n++, i = (i + 1) % GSYM_N) {
+        if (g_sym[i] == a)
+            return;
+        if (!g_sym[i]) {
+            if (g_nsym >= GSYM_N * 3 / 4)
+                return;
+            g_sym[i] = a;
+            g_nsym++;
+            return;
+        }
+    }
+}
+
+void bench_prof_gap_dump(FILE *f, const char *label, int frames, int hz)
+{
+    uint32_t i;
+    int c, k;
+    if (!f)
+        return;
+    fprintf(f, "K24G hdr label=%s frames=%d hz=%d nrec=%u nskip=%u ncb=%u cost_ticks=%llu cost_max=%u ticks_per_ms=%u "
+               "emu=%08x stk=%08x-%08x cen_wall_ticks=%llu cen_tb=%u cen_n=%d cen_trunc=%d prio=%d affinity=%x\n",
+            label, frames, hz, (unsigned)g_nrec, (unsigned)g_nskip, (unsigned)g_ncb, (unsigned long long)g_cost,
+            (unsigned)g_cost_max, (unsigned)OSMillisecondsToTicks(1), (unsigned)(uintptr_t)samp_emu_thread,
+            (unsigned)samp_stk_lo, (unsigned)samp_stk_hi, (unsigned long long)(g_cen_t1 - g_cen_t0),
+            (unsigned)(g_cen_tb1 - g_cen_tb0), g_ncen, g_cen_trunc,
+            samp_emu_thread ? OSGetThreadPriority(samp_emu_thread) : -1,
+            samp_emu_thread ? (unsigned)OSGetThreadAffinity(samp_emu_thread) : 0u);
+    for (c = 0; c < 8; c++)
+        if (g_cls[c][0] | g_cls[c][1] | g_cls[c][2])
+            fprintf(f, "K24G cls %d %u %u %u\n", c, (unsigned)g_cls[c][0], (unsigned)g_cls[c][1], (unsigned)g_cls[c][2]);
+    for (i = 0; i < GTHR_N && g_thr[i]; i++) {
+        fprintf(f, "K24G thr %08x %u %u %u ", (unsigned)g_thr[i], (unsigned)g_thr_cnt[i][0], (unsigned)g_thr_cnt[i][1],
+                (unsigned)g_thr_cnt[i][2]);
+        g_name(f, g_thr[i] == 1 ? NULL : (const OSThread *)(uintptr_t)g_thr[i]);
+        fprintf(f, "\n");
+    }
+    fprintf(f, "K24G thrlost %u\n", (unsigned)g_thr_lost);
+    for (i = 0; i <= GHIST_N; i++)
+        if (g_hist[i])
+            fprintf(f, "K24G hist %u %u\n", (unsigned)i, (unsigned)g_hist[i]);
+    /* census: state word = state | prio << 8 | affinity << 16 | base prio << 24 */
+    for (k = 0; k < g_ncen; k++) {
+        const gcen *e = &g_cen[k];
+        fprintf(f, "K24G cen %08x %d %08x %08x %llu %llu %llu %llu %llu %llu %llu %llu %llu %llu %llu %llu ",
+                (unsigned)(uintptr_t)e->t, e->ends, (unsigned)e->state0, (unsigned)e->state1,
+                (unsigned long long)e->ct0[0], (unsigned long long)e->ct0[1], (unsigned long long)e->ct0[2],
+                (unsigned long long)e->ct1[0], (unsigned long long)e->ct1[1], (unsigned long long)e->ct1[2],
+                (unsigned long long)e->st0, (unsigned long long)e->st1, (unsigned long long)e->cons0,
+                (unsigned long long)e->cons1, (unsigned long long)e->wake0, (unsigned long long)e->wake1);
+        g_name(f, e->t);
+        fprintf(f, "\n");
+    }
+    fprintf(f, "K24G now_tb %llu\n", (unsigned long long)OSGetSystemTime());
+    memset(g_sym, 0, sizeof(g_sym));
+    g_nsym = 0;
+    for (i = 0; i < g_nrec; i++) {
+        const grec *r = &g_rec[i];
+        fprintf(f, "K24G r %x %x %x %x %x %x %x %x %x %x %x", (unsigned)r->t, (unsigned)r->cur, (unsigned)r->ctx,
+                (unsigned)r->pc, (unsigned)r->lr, (unsigned)r->srr1, (unsigned)r->sp, (unsigned)r->fl, (unsigned)r->epc,
+                (unsigned)r->elr, (unsigned)r->esp);
+        for (k = 0; k < GECH; k++)
+            fprintf(f, " %x", (unsigned)r->ech[k]);
+        for (k = 0; k < GOCH; k++)
+            fprintf(f, " %x", (unsigned)r->och[k]);
+        fprintf(f, "\n");
+        g_sym_add(r->pc);
+        g_sym_add(r->lr);
+        g_sym_add(r->epc);
+        g_sym_add(r->elr);
+        for (k = 0; k < GECH; k++)
+            g_sym_add(r->ech[k]);
+        for (k = 0; k < GOCH; k++)
+            g_sym_add(r->och[k]);
+        if (i % 512 == 511)
+            OSSleepTicks(OSMillisecondsToTicks(1));
+    }
+    g_anchors(f);
+    for (i = 0; i < GSYM_N; i++)
+        if (g_sym[i]) {
+            char buf[96];
+            uint32_t r;
+            memset(buf, 0, sizeof(buf));
+            r = OSGetSymbolName(g_sym[i], buf, sizeof(buf) - 1);
+            for (k = 0; buf[k]; k++)
+                if (buf[k] <= ' ' || buf[k] >= 127)
+                    buf[k] = '_';
+            fprintf(f, "K24G sym %08x %08x %s\n", (unsigned)g_sym[i], (unsigned)r, buf[0] ? buf : "-");
+        }
+    fprintf(f, "K24G end\n");
 }

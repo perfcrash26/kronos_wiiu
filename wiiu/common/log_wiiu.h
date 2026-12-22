@@ -11,6 +11,8 @@ static inline void log_wiiu_close(void) {}
 static inline void blog(const char *fmt, ...) { (void)fmt; }
 static inline void log_wiiu_sd_open(const char *path) { (void)path; }
 static inline void log_wiiu_sd_close(void) {}
+static inline void log_wiiu_heartbeat_start(int period_s, int stall_s, void (*status)(char *buf, unsigned size, unsigned *progress)) { (void)period_s; (void)stall_s; (void)status; }
+static inline void log_wiiu_heartbeat_stop(void) {}
 #else
 void log_wiiu_open(void);		/* Cafe log; the times of the lines count from here */
 void log_wiiu_net(int wait_ms);		/* waits up to wait_ms for the network, then starts the UDP log */
@@ -20,5 +22,10 @@ void blog(const char *fmt, ...);
  * log_wiiu_sd_close (fsync there) */
 void log_wiiu_sd_open(const char *path);
 void log_wiiu_sd_close(void);
+/* a heartbeat thread (core 2): every period_s seconds an "HB <status>" line (UDP, Cafe log, card) and the card log
+ * flushed to the card (fflush + fsync: a power-off then loses at most one period); a "WATCHDOG" line when status()'s
+ * progress count has not moved for stall_s seconds. status() runs on that thread: it only reads. */
+void log_wiiu_heartbeat_start(int period_s, int stall_s, void (*status)(char *buf, unsigned size, unsigned *progress));
+void log_wiiu_heartbeat_stop(void);
 #endif
 #endif

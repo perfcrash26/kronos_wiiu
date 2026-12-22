@@ -39,6 +39,10 @@ int bench_wiiu_key(const char *k, const char *v)
         kronos_wiiu_thread_prio = atoi(v);
         return 1;
     }
+    if (!strcmp(k, "axcore")) {	/* the core AX is initialised on, -1 the calling thread (audio_ax.h) */
+        audio_ax_core = atoi(v);
+        return 1;
+    }
     if (!strcmp(k, "fsraw")) {	/* 1 (default): disc image reads below the Aroma FS hooks, see fsraw_wiiu.c */
         wiiu_fsraw_on = atoi(v);
         return 1;
@@ -53,7 +57,8 @@ void bench_wiiu_game_start(double fps, double rate, int audio_on, int pace_on)
     if (audio_on && !audio_ready) {
         audio_ax_pace = 0;
         audio_ready = audio_ax_init();
-        blog("audio: %s", audio_ready ? "AX up" : "AX init FAILED");
+        blog("audio: %s axcore=%d (init ran on core %d)", audio_ready ? "AX up" : "AX init FAILED", audio_ax_core,
+             audio_ax_init_core);
     }
     if (!pads_ready) {
         input_init();
@@ -67,6 +72,16 @@ void bench_wiiu_audio(const int16_t *d, size_t n)
 {
     if (audio_ready)
         audio_ax_push(d, n);
+}
+
+/* "AUD <label> f=<frame> axcore=<n> initcore=<n> underruns_total= drops_total= aud q=..." (audio_ax_stats) */
+void bench_wiiu_audio_stats(const char *label, int frame)
+{
+    char l[300];
+    if (!audio_ready || audio_ax_stats(l, sizeof(l)) <= 0)
+        return;
+    blog("AUD %s f=%d axcore=%d initcore=%d underruns_total=%u drops_total=%u%s", label, frame, audio_ax_core,
+         audio_ax_init_core, (unsigned)audio_ax_underruns_total, (unsigned)audio_ax_drops_total, l);
 }
 
 /* the controllers (../common/pads_wiiu.c): every button by its own name, from any of them */
