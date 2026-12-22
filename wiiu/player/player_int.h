@@ -33,13 +33,15 @@ void games_scan(void);
 int bios_find(char *name, size_t n);	/* 1 and the file name if a BIOS the core accepts is in system/ */
 
 /* ---- settings (player_menu.c) ----
- * settings.txt (all games): padmap=shared|separate (pads_padmap, pads_wiiu.h).
+ * settings.txt (all games): padmap=shared|separate (pads_padmap, pads_wiiu.h), splash=1 (the app's own
+ * splash at start; default 0: only the Wii U Menu loading picture).
  * gamecfg/<game>.txt: cart=auto|none|1M_ram|4M_ram, timing=auto|fast|accurate|exact. */
 extern char cfg_cart[16];	/* auto (by product number, cart_db.c), none, 1M_ram or 4M_ram */
 /* Timing (how finely the two SH-2s take turns, krprobe.h kr_sched): auto = fast for the games in the core's per-game
  * table (krblk.c kr_games: NiGHTS, Contra, Sonic R, MSHvSF), accurate for all others */
 enum { TIMING_AUTO, TIMING_FAST, TIMING_ACCURATE, TIMING_EXACT, TIMING_N };
 extern int cfg_timing;
+extern int cfg_splash;	/* settings.txt splash= (default 0) */
 extern const char *const timing_vals[TIMING_N];	/* auto fast accurate exact (the settings file's words) */
 extern const char *const timing_labels[TIMING_N];
 const char *player_timing_now(void);	/* player.c: the running game's timing, for the pause menu */
@@ -70,4 +72,7 @@ uint32_t input_ui(void);		/* input_read, then the UI_B_* buttons held */
 int menu_launcher(const char *autostart, const char *message);	/* games[] index to play, -1: quit */
 enum { MENU_RESUME, MENU_TO_LIST, MENU_QUIT };
 int menu_ingame(const char *title);
+/* the canvas shown stays up until A or B is pressed (held buttons count once released), ms milliseconds pass
+ * (ms <= 0: no limit) or the system closes the app: the splash (splash.c) and a failed start (load_screen.c) */
+void menu_hold(int ms);
 #endif

@@ -11,6 +11,7 @@
 #   golden       H13: the generated code is the checked-in golden (krppc-codegen-golden.sh; its unit half is in unit)
 #   battery      H11: 24 whole-game hash runs (krppc-hash-battery.sh)
 #   lockstep     H6: four games, recompiler against interpreter at every block (krppc-lockstep.sh)
+#   player       the player's screens on x86 (wiiu/tests/player/player-ui-test.sh)
 #   (H4 fuzzer, H14 interrupts, F2-F5 and the H6 unit case are cases of the unit suite.)
 # Environment: CTX (Docker host of all), KRALL_BENCH_CTX (another host for golden, battery, lockstep), KRALL_OUT=<dir>
 #   (default wiiu/build/krppc-all/<date>), and what each script takes (KRPPCU_CT, KRPPCU_JOBS, KRBAT_*, KRLOCK_*, KRCG_*).
@@ -25,7 +26,7 @@ T=$PWD/wiiu/tools
 OUT=${KRALL_OUT:-$PWD/wiiu/build/krppc-all/$(date +%Y%m%d-%H%M%S)}
 mkdir -p "$OUT"
 BCTX=${KRALL_BENCH_CTX:-${CTX:-}}
-[ $# -gt 0 ] || set -- unit unit_nolink coverage mutate golden battery lockstep
+[ $# -gt 0 ] || set -- unit unit_nolink coverage mutate golden battery lockstep player
 pass=0 fail=0 n=0
 
 # one <harness> <summary regex> <command ...>: the last matching line of its log is the detail
@@ -56,6 +57,9 @@ for h in "$@"; do
     one golden '^krppc-codegen-golden:' env CTX="$BCTX" KRCG_OUT="$OUT/golden.d" "$T/krppc-codegen-golden.sh" "$BENCH" all ;;
   battery) one battery '^krppc-hash-battery:' env CTX="$BCTX" KRBAT_OUT="$OUT/battery.d" "$T/krppc-hash-battery.sh" "$BENCH" all ;;
   lockstep) one lockstep '^krppc-lockstep:' env CTX="$BCTX" KRLOCK_OUT="$OUT/lockstep.d" "$T/krppc-lockstep.sh" "$BENCH" all ;;
+  player)
+    [ -x wiiu/tests/player/player-ui-test.sh ] || { missing player "wiiu/tests/player not in this tree"; continue; }
+    one player '^PLAYER-UI summary' env PLAYERUI_OUT="$OUT/player.d" wiiu/tests/player/player-ui-test.sh ;;
   *) missing "$h" "no such harness" ;;
   esac
 done

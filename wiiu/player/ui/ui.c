@@ -8,6 +8,7 @@
 static uint32_t canvas[UI_W * UI_H] __attribute__((aligned(64)));
 static uint32_t backdrop[UI_W * UI_H] __attribute__((aligned(64)));
 static int have_backdrop;
+int ui_text_off, ui_text_cut;
 
 /* src over dst, both 0xRRGGBBAA, coverage c (0-255) on top of src's alpha */
 static inline uint32_t over(uint32_t dst, uint32_t src, unsigned c)
@@ -52,6 +53,7 @@ void ui_set_backdrop(const uint8_t *rgba, unsigned w, unsigned h)
 void ui_clear(uint32_t rgba)
 {
 	int i;
+	ui_text_off = ui_text_cut = 0;
 	if ((rgba & 0xff) == 0xff)
 		for (i = 0; i < UI_W * UI_H; i++)
 			canvas[i] = rgba;
@@ -70,6 +72,21 @@ void ui_rect(int x, int y, int w, int h, uint32_t rgba)
 	for (j = 0; j < h; j++)
 		for (i = 0; i < w; i++)
 			canvas[(y + j) * UI_W + x + i] = over(canvas[(y + j) * UI_W + x + i], rgba, 255);
+}
+
+void ui_image(int x, int y, int w, int h, const uint8_t *rgba)
+{
+	int i, j;
+	for (j = 0; j < h; j++) {
+		if (y + j < 0 || y + j >= UI_H)
+			continue;
+		for (i = 0; i < w; i++) {
+			const uint8_t *p = rgba + ((size_t)j * w + i) * 4;
+			if (x + i >= 0 && x + i < UI_W)
+				canvas[(y + j) * UI_W + x + i] = over(canvas[(y + j) * UI_W + x + i],
+					(uint32_t)p[0] << 24 | (uint32_t)p[1] << 16 | (uint32_t)p[2] << 8 | p[3], 255);
+		}
+	}
 }
 
 static const ui_font *fnt(int big)
@@ -126,6 +143,8 @@ int ui_text(int x, int y, const char *s, uint32_t rgba, int big)
 			x += f->glyphs[0].advance;
 		} else
 			x += glyph(x, y, f, *s, rgba);
+	if (x0 < 0 || x > UI_W || y < 0 || y + f->line > UI_H)
+		ui_text_off++;
 	return x - x0;
 }
 
@@ -135,6 +154,7 @@ int ui_text_fit(int x, int y, int maxw, const char *s, uint32_t rgba, int big)
 	int x0 = x, dots = 3 * f->glyphs['.' - 32].advance;
 	if (ui_text_width(s, big) <= maxw)
 		return ui_text(x, y, s, rgba, big);
+	ui_text_cut++;
 	for (; *s && x - x0 + f->glyphs[(*s >= 32 && *s < 127 ? *s : '?') - 32].advance + dots <= maxw; s++)
 		x += glyph(x, y, f, *s, rgba);
 	x += ui_text(x, y, "...", rgba, big);
@@ -305,4 +325,14 @@ void ui_draw_menu(ui_menu *m, int dim)
 		draw_help(PANEL_X + 24, PANEL_Y + PANEL_H - HELP_H - 26, PANEL_W - 48, m->items[m->sel].help);
 	if (m->footer)
 		ui_text_fit(PANEL_X + 24, PANEL_Y + PANEL_H - 28, PANEL_W - 48, m->footer, UI_FAINT, 0);
+}
+
+void ui_draw_page(const char *title, const char *footer)
+{
+	ui_clear(0x000000ffu);
+	ui_rect(PANEL_X, PANEL_Y, PANEL_W, PANEL_H, UI_BG);
+	ui_rect(PANEL_X, PANEL_Y, PANEL_W, 3, UI_ACCENT);
+	ui_text_fit(PANEL_X + 20, PANEL_Y + 12, PANEL_W - 40, title, UI_TEXT, 1);
+	if (footer)
+		ui_text_fit(PANEL_X + 24, PANEL_Y + PANEL_H - 28, PANEL_W - 48, footer, UI_FAINT, 0);
 }

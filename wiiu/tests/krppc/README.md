@@ -1,3 +1,4 @@
+| player screens (a player change) | `wiiu/tests/player/player-ui-test.sh` (its README) |
 # krppcu: unit tests of krppc (the SH-2 to PowerPC recompiler)
 
 x86: generated code runs in the PowerPC simulator (`wiiu/sh2_ppc/krppc_sim.c`); the reference is Kronos's
@@ -34,8 +35,9 @@ the core; `-f5` = `-k f5=1`); F5w, F5r and H13 set it themselves (`-k f4l=0`: F5
 cannot pass on a closed form that never runs; f4l=0 must take none.
 
 Everything: `wiiu/tools/krppc-all.sh <kronos_bench_host>`: unit suite on both runners, coverage (H15), planted faults
-(H10), codegen golden (H13), whole-game hashes (H11), lockstep on game states (H6); one `KRPPC-ALL <harness>
-result=pass|fail|missing ...` line each and a summary line; exit status 0 only when all pass.
+(H10), codegen golden (H13), whole-game hashes (H11), lockstep on game states (H6), the player's screens on x86
+(`wiiu/tests/player`); one `KRPPC-ALL <harness> result=pass|fail|missing ...` line each and a summary line; exit
+status 0 only when all pass.
 
 Gates of a recompiler change (all on the same commit; krppc-all.sh covers the first five rows at the default keys):
 
@@ -51,6 +53,7 @@ Gates of a recompiler change (all on the same commit; krppc-all.sh covers the fi
 | Wii U runner builds | `krppc-unit.sh wiiu` |
 | game logs replay `same` (H16) | `krppc_unit -g <log> -b <ROM> [-k f5=0]`, both runners |
 | x86 speed | kronos_bench ms per frame, old and new commit back to back on one host |
+| player screens (a player change) | `wiiu/tests/player/player-ui-test.sh` (its README) |
 
 Coverage (H15): `wiiu/tools/krppc-coverage.sh`: every line of krppc*.c and krblk*.c the suite never executes needs a line
 with its reason in `coverage-waivers.txt`; a new emitter path without a test fails.

@@ -2,25 +2,25 @@
 # wiiu/build-core.sh wiiu GX2=1; outputs in wiiu/build/player.
 #   make wiiu CORE_A=<Wii U core .a> [BUILD_ID=<tag>]   -> $(OUT)/kronos_player.{elf,rpx,wuhb}
 #   make release CORE_A=<core .a built with KR_RELEASE=1>    the same with KR_RELEASE=1
-# Two builds: diag (the default, "Exp1 diag": logging, the measurement built in but off) and release (KR_RELEASE=1,
-# "Exp1": no logging at all, no measurement; its core is built with KR_RELEASE=1 as well, wiiu/kronos.mk).
+# Two builds: diag (the default, "Exp2 diag": logging, the measurement built in but off) and release (KR_RELEASE=1,
+# "Exp2": no logging at all, no measurement; its core is built with KR_RELEASE=1 as well, wiiu/kronos.mk).
 # The launcher's title note reads "<RELEASE> <commit>".
-# The tile shows "Kronos player <RELEASE>", with " <BUILD_ID>" after it when one is given (kits). The licence
+# The tile and short name are "Kronos <RELEASE>" (Kronos Exp2, Kronos Exp2 diag), with " <BUILD_ID>" after it in kits. The licence
 # texts (wiiu/make-notices.sh: COPYING.txt, THIRD-PARTY-NOTICES.txt) go into the .wuhb's content folder, from $(OUT)/content.
 ROOT     := ../..
 LRC      := $(ROOT)/yabause/src/libretro/libretro-common
 OUT      ?= $(ROOT)/wiiu/build/player
 BUILD_ID ?=
-TILE      = Kronos player $(RELEASE)$(if $(strip $(BUILD_ID)), $(BUILD_ID))
+TILE      = Kronos $(RELEASE)$(if $(strip $(BUILD_ID)), $(BUILD_ID))
 NAME     ?= kronos_player
 INCLUDES := -I$(LRC)/include -I. -I../common -I../include -I../sh2_ppc -I../sched -I../video
 COMMIT   ?= unknown
 KR_RELEASE ?= 0
 ifeq ($(KR_RELEASE),1)
-RELEASE  ?= Exp1
+RELEASE  ?= Exp2
 LOG_SRC  :=
 else
-RELEASE  ?= Exp1 diag
+RELEASE  ?= Exp2 diag
 LOG_SRC  := ../common/log_wiiu.c
 endif
 KR_MEASURE := $(if $(filter 1,$(KR_RELEASE)),0,1)
@@ -33,7 +33,7 @@ PPC_CXX  := $(DEVKITPPC)/bin/powerpc-eabi-g++
 PPC_ARCH := -mcpu=750 -meabi -mhard-float
 PPC_CFLAGS := -O2 -g -Wall $(PPC_ARCH) -D__WIIU__ -D__WUT__ -D__wiiu__ -DWIIU -DMSB_FIRST \
               -ffunction-sections -fdata-sections -isystem $(WUT_ROOT)/include
-SRC := player.c player_menu.c cart_db.c ui/ui.c ../common/audio_ax.c ../common/fsraw_wiiu.c $(LOG_SRC) \
+SRC := player.c player_menu.c splash.c load_screen.c cart_db.c ui/ui.c ../common/audio_ax.c ../common/fsraw_wiiu.c $(LOG_SRC) \
        ../common/pads_wiiu.c ../common/codegen_wiiu.c
 
 # the core is built with the GX2 renderer (GX2=1) on gxcore: GXCORE_A = its library (wiiu/build-core.sh). The diag
@@ -56,8 +56,8 @@ wiiu:
 	    $(OUT)/obj/*.o -Wl,--start-group $(CORE_A) $(GX_LIBS) -lstdc++ -Wl,--end-group -lwut -lm \
 	    -o $(OUT)/$(NAME).elf
 	elf2rpl $(OUT)/$(NAME).elf $(OUT)/$(NAME).rpx
-	mkdir -p $(OUT)/art && python3 ../art/make_art.py $(OUT)/art "$(BUILD_ID)" "KRONOS"
+	mkdir -p $(OUT)/art && python3 ../art/make_art.py $(OUT)/art "$(BUILD_ID)" "$(RELEASE)"
 	rm -rf $(OUT)/content && sh ../make-notices.sh $(OUT)/content
-	wuhbtool $(OUT)/$(NAME).rpx $(OUT)/$(NAME).wuhb --name="$(TILE)" --short-name="Kronos" \
+	wuhbtool $(OUT)/$(NAME).rpx $(OUT)/$(NAME).wuhb --name="$(TILE)" --short-name="$(TILE)" \
 	    --author="Kronos Wii U port" --icon=$(OUT)/art/icon.png --tv-image=$(OUT)/art/tv.png \
 	    --drc-image=$(OUT)/art/drc.png --content=$(OUT)/content

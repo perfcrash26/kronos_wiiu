@@ -27,6 +27,13 @@ int ui_text(int x, int y, const char *s, uint32_t rgba, int big);	/* y = top of 
 int ui_text_width(const char *s, int big);
 int ui_text_fit(int x, int y, int maxw, const char *s, uint32_t rgba, int big);	/* cut with "..." */
 int ui_line_h(int big);
+/* lines drawn since the last ui_clear that ran past the canvas edge (off) or were cut with "..." by ui_text_fit (cut):
+ * the screens' tests check them */
+extern int ui_text_off, ui_text_cut;
+/* an RGBA8 image (R, G, B, A bytes, w x h rows), alpha "over", clipped to the canvas */
+void ui_image(int x, int y, int w, int h, const uint8_t *rgba);
+/* a page: the panel, its accent line, the title (large) and a faint footer (or NULL), over black */
+void ui_draw_page(const char *title, const char *footer);
 void ui_show(void);					/* hand the canvas to the screen */
 void ui_hide(void);					/* the game picture again */
 /* the picture behind translucent ui_clear colours: RGBA8 rows (R, G, B, A bytes), w x h, scaled to fit with the

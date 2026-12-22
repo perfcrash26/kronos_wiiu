@@ -249,29 +249,16 @@ void input_init(void)
 	WPADEnableWiiRemote(TRUE);	/* Wii Remotes, for their Classic Controllers */
 }
 
-void input_read(void)
+/* the GamePad into d[0]: its last sample (a read can find none), scripted buttons joined in */
+static void read_gamepad(pad_dev *d0)
 {
 	/* the last sample of each controller stands until a new one comes or it disconnects: a read can find no new
 	 * sample, and taking that as "nothing held" would turn a held button into repeated presses */
 	static VPADStatus vs;
 	static int vs_ok;
-	static KPADStatus last_ks[4];
-	static int ks_ok[4];
-	static pad_dev prev[PAD_DEVS];
-	static uint32_t prev_sat[SAT_PORTS];
-	static int prev_padmap = -1;
 	VPADStatus vfresh;
 	VPADReadError ve = VPAD_READ_SUCCESS;
-	pad_dev d[PAD_DEVS];
-	int i, ch, rank = 0, changed = 0, summary = 0;
-	uint32_t sat[SAT_PORTS] = { 0, 0 };
 
-	script_shots(input_tick);
-	memset(d, 0, sizeof(d));
-	for (i = 0; i < PAD_DEVS; i++)
-		d[i].player = -1;
-
-	/* the GamePad */
 	if (VPADRead(VPAD_CHAN_0, &vfresh, 1, &ve) == 1 && ve == VPAD_READ_SUCCESS) {
 		vs = vfresh;
 		vs_ok = 1;
@@ -292,15 +279,22 @@ void input_read(void)
 			ok = 1;
 		}
 		if (ok) {
-			d[0].type = PAD_GAMEPAD;
-			d[0].pb = to_pb(vpad_map, v.hold);
-			d[0].stick = stick_pb(v.leftStick.x, v.leftStick.y) & ~d[0].pb;
-			d[0].pb |= d[0].stick;
-			d[0].player = 0;
+			d0->type = PAD_GAMEPAD;
+			d0->pb = to_pb(vpad_map, v.hold);
+			d0->stick = stick_pb(v.leftStick.x, v.leftStick.y) & ~d0->pb;
+			d0->pb |= d0->stick;
+			d0->player = 0;
 		}
 	}
+}
 
-	/* Wii Remote channels */
+/* the Wii Remote channels into d[1..4]: Pro and Classic Controllers (or a scripted one), their players */
+static void read_wpads(pad_dev *d)
+{
+	static KPADStatus last_ks[4];
+	static int ks_ok[4];
+	int ch, rank = 0;
+
 	for (ch = 0; ch < 4; ch++) {
 		KPADStatus ks;
 		KPADError ke = KPAD_ERROR_OK;
@@ -354,7 +348,12 @@ void input_read(void)
 			d[ch + 1].player = rank == 0 ? 1 : -1;
 		rank++;
 	}
+}
 
+/* input_all and the two Saturn pads from the devices (held buttons swallowed, minus held: nothing to the game) */
+static void map_saturn(const pad_dev *d, uint32_t *sat)
+{
+	int i;
 	input_all = 0;
 	for (i = 0; i < PAD_DEVS; i++) {
 		int k;
@@ -373,8 +372,12 @@ void input_read(void)
 		if ((sat[i] & (SAT_LEFT | SAT_RIGHT)) == (SAT_LEFT | SAT_RIGHT))
 			sat[i] &= ~(SAT_LEFT | SAT_RIGHT);
 	}
+}
 
-	/* log: who is which player whenever that changes; with padlog=1 every change of buttons */
+/* log: who is which player whenever that changes, then one line with everything connected */
+static void log_devices(const pad_dev *d, const pad_dev *prev, int prev_padmap)
+{
+	int i, summary = 0;
 	for (i = 0; i < PAD_DEVS; i++)
 		if (d[i].type != prev[i].type || d[i].player != prev[i].player || d[i].ext != prev[i].ext ||
 		    pads_padmap != prev_padmap) {
@@ -415,7 +418,12 @@ void input_read(void)
 		}
 		blog("pads: connected: %s; padmap=%s", line, pads_padmap ? "separate" : "shared");
 	}
-	prev_padmap = pads_padmap;
+}
+
+/* padlog=1: every change of buttons */
+static void log_buttons(const pad_dev *d, const pad_dev *prev, const uint32_t *sat, const uint32_t *prev_sat)
+{
+	int i, changed = 0;
 	for (i = 0; i < PAD_DEVS; i++)
 		changed |= d[i].pb != prev[i].pb || d[i].stick != prev[i].stick;
 	changed |= sat[0] != prev_sat[0] || sat[1] != prev_sat[1];
@@ -437,6 +445,27 @@ void input_read(void)
 		sat_names(sat[1], s2, sizeof(s2));
 		blog("PAD t=%u%s => P1=[%s] P2=[%s]", (unsigned)input_tick, line, s1, s2);
 	}
+}
+
+void input_read(void)
+{
+	static pad_dev prev[PAD_DEVS];
+	static uint32_t prev_sat[SAT_PORTS];
+	static int prev_padmap = -1;
+	pad_dev d[PAD_DEVS];
+	int i;
+	uint32_t sat[SAT_PORTS] = { 0, 0 };
+
+	script_shots(input_tick);
+	memset(d, 0, sizeof(d));
+	for (i = 0; i < PAD_DEVS; i++)
+		d[i].player = -1;
+	read_gamepad(&d[0]);
+	read_wpads(d);
+	map_saturn(d, sat);
+	log_devices(d, prev, prev_padmap);
+	prev_padmap = pads_padmap;
+	log_buttons(d, prev, sat, prev_sat);
 	memcpy(prev, d, sizeof(prev));
 	memcpy(pad_devs, d, sizeof(pad_devs));
 	prev_sat[0] = input_saturn[0] = sat[0];

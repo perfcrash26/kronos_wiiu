@@ -21,6 +21,7 @@
 
 char cfg_cart[16] = "auto";
 int cfg_timing = TIMING_AUTO;
+int cfg_splash = 0;	/* the Wii U Menu loading picture (make_art.py) is the one splash; splash=1: this one too */
 const char *const timing_vals[TIMING_N] = { "auto", "fast", "accurate", "exact" };
 const char *const timing_labels[TIMING_N] = { "Auto", "Fast", "Accurate (64)", "Exact (lockstep)" };
 
@@ -109,7 +110,10 @@ void settings_load_global(void)
 	pads_padmap = 0;
 	if (file_get(HOME_DIR "/settings.txt", "padmap", v, sizeof(v)))
 		pads_padmap = !strcmp(v, "separate");
-	blog("settings: loaded settings.txt: padmap=%s", pads_padmap ? "separate" : "shared");
+	cfg_splash = 0;
+	if (file_get(HOME_DIR "/settings.txt", "splash", v, sizeof(v)))
+		cfg_splash = atoi(v) != 0;
+	blog("settings: loaded settings.txt: padmap=%s splash=%d", pads_padmap ? "separate" : "shared", cfg_splash);
 }
 
 #define N_CART 4
@@ -179,28 +183,31 @@ static uint32_t menu_wait(ui_menu *m, int dim, int lr_pages)
 	}
 }
 
-/* a page of plain text */
+void menu_hold(int ms)
+{
+	const OSTime end = OSGetSystemTime() + OSMillisecondsToTicks(ms > 0 ? ms : 0);
+	ui_input_reset(input_ui());
+	while (player_running()) {
+		if (ui_input(input_ui()) & (UI_B_A | UI_B_B))
+			break;
+		if (ms > 0 && OSGetSystemTime() >= end)
+			break;
+		OSSleepTicks(OSMillisecondsToTicks(16));
+	}
+}
+
+/* a page of plain text (ui_draw_page draws its panel) */
 #define PAGE_X 40
 #define PAGE_Y 24
 #define PAGE_W (UI_W - 2 * PAGE_X)
 #define PAGE_H (UI_H - 2 * PAGE_Y)
-
-static void page_frame(const char *title, const char *footer, int dim)
-{
-	ui_clear(dim ? UI_DIM : 0x000000ffu);
-	ui_rect(PAGE_X, PAGE_Y, PAGE_W, PAGE_H, UI_BG);
-	ui_rect(PAGE_X, PAGE_Y, PAGE_W, 3, UI_ACCENT);
-	ui_text_fit(PAGE_X + 20, PAGE_Y + 12, PAGE_W - 40, title, UI_TEXT, 1);
-	if (footer)
-		ui_text_fit(PAGE_X + 24, PAGE_Y + PAGE_H - 28, PAGE_W - 48, footer, UI_FAINT, 0);
-}
 
 /* ---- help page: what goes where when the BIOS or the games are missing ---- */
 static void help_draw(int have_bios, const char *bios_name)
 {
 	char line[200];
 	int y = PAGE_Y + 62;
-	page_frame("Kronos needs a BIOS and a game", "A: look again   HOME: quit to the Wii U Menu", 0);
+	ui_draw_page("Kronos needs a BIOS and a game", "A: look again   HOME: quit to the Wii U Menu");
 	ui_text(PAGE_X + 24, y, "Sega Saturn BIOS", UI_ACCENT, 0);
 	if (have_bios)
 		snprintf(line, sizeof(line), "found: %s", bios_name);
@@ -324,7 +331,7 @@ static void controls_draw(void)
 {
 	char line[200];
 	int y = PAGE_Y + 54, i, x;
-	page_frame("Controls", "Left/Right: change who is player 1   B: back", 0);
+	ui_draw_page("Controls", "Left/Right: change who is player 1   B: back");
 	ui_text(PAGE_X + 24, y, "Saturn pad", UI_ACCENT, 0);
 	ui_text(PAGE_X + 150, y, "D-pad", UI_TEXT, 0);
 	for (i = 4, x = PAGE_X + 262; i < pad_map_n; i++, x += 50)
@@ -513,11 +520,7 @@ int menu_launcher(const char *autostart, const char *message)
 			fprintf(f, "%s\n", games[chosen]);
 			fclose(f);
 		}
-		blog("launcher: chose %s", names[chosen]);
-		/* a loading note while the core reads the disc */
-		page_frame(names[chosen], NULL, 0);
-		ui_text(PAGE_X + 24, PAGE_Y + 70, "Loading...", UI_FAINT, 0);
-		ui_show();
+		blog("launcher: chose %s", names[chosen]);	/* play() puts up the loading screen (load_screen.c) */
 	} else {
 		blog("launcher: quit (%s)", app_quit ? "system" : "HOME");
 		ui_clear(0x000000ffu);

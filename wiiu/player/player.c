@@ -8,6 +8,8 @@
  *     The menus are drawn on the CPU (ui/ui.c) and handed to that thread (gxr_ui_show), which shows them instead
  *     of the game picture; the pause menu is drawn over the game's last picture, read back (gxr_ui_snapshot).
  *     The render thread is started before the first game, so the launcher has a screen.
+ *   - screens of our own (ui/ui.c): the splash at start (splash.c; off: settings.txt splash=1 shows it), the launcher and
+ *     pause menu (player_menu.c), the loading screen from the list to the game's first picture (load_screen.c).
  *   - sound: AX; the emulation is paced by the audio clock (audio_ax.c), without AX by a timer.
  *   - emulation and generated code (the SH-2 recompiler, kronos_sh2core=12) on the main thread, core 1.
  *   - one game per launch: Kronos does not start a second game in one process the way it starts the first
@@ -72,6 +74,8 @@
 #include "state_ext.h"	/* <state>.ext: what states leave out (scenes) */
 extern uint32_t YabauseGetFrameCount(void);
 #include "ui/ui.h"
+#include "splash.h"
+#include "load_screen.h"
 
 /* the GX2 renderer (wiiu/video): leaving (gxr_replay.c) */
 extern void gxr_freeze(void);
@@ -1068,20 +1072,21 @@ typedef struct {
 } game_info;
 extern int GameInfoFromPath(const char *filename, game_info *info);
 
-static int play(int g)
-{
-	struct retro_game_info info;
-	struct retro_system_av_info av;
-	OSTime t0, period, next_due, t_win;
-	uint32_t prev_all = 0, win_frames = 0, win_late = 0, under0;
-	uint64_t work_us = 0, win_work_us = 0;
+/* the frame pacing and its 600-frame window (play's loop) */
+struct pace {
+	OSTime period, next_due, t_win;
+	uint32_t prev_all, win_frames, win_late, under0;
+	uint64_t work_us, win_work_us;
 	double fps;
-	int end = -1, held = 0;
+	int held;
+};
+
+/* the disc's product number, the cartridge the core's list or the setting gives it */
+static void play_identify(int g)
+{
 	const char *cart_known, *cart_title = NULL;
 	static game_info gi;
 
-	snprintf(game_name, sizeof(game_name), "%s", names[g]);
-	settings_load_game(g);
 	memset(&gi, 0, sizeof(gi));
 	if (GameInfoFromPath(games[g], &gi) && !strncmp(gi.system, "SEGA SEGASATURN", 15)) {
 		gi.itemnum[10] = 0;
@@ -1098,6 +1103,33 @@ static int play(int g)
 	blog("game: %s product %s, cartridge %s%s%s, setting %s (option %s)", games[g], gi.itemnum[0] ? gi.itemnum : "?",
 	     cart_title ? cart_known : "not in the core's list", cart_title ? " by the core's list: " : "",
 	     cart_title ? cart_title : "", cfg_cart, cart_option(g));
+}
+
+/* the loading screen's failure page: until A, or 5 s for autostart (test runs go on to the game list) */
+static void play_failed(int why, const char *detail)
+{
+	load_screen_failed(why, detail, cfg_autostart[0] ? 5000 : 0);
+}
+
+/* the game's file opens and a .cue's tracks are there; else the failure page and 0 */
+static int play_disc_ok(int g)
+{
+	char missing[128] = "";
+	int why = load_disc_check(games[g], missing, sizeof(missing));
+	if (why == LOAD_OK)
+		return 1;
+	blog("ERROR %s: %s %s", games[g], why == LOAD_NO_DISC ? "does not open" : "track file missing:", missing);
+	play_failed(why, why == LOAD_NO_DISC ? NULL : missing);
+	return 0;
+}
+
+/* load the game and run its first frame; 0 when the load failed */
+static int play_load(int g, struct pace *pc)
+{
+	struct retro_game_info info;
+	struct retro_system_av_info av;
+	OSTime t0;
+
 	frame_no = -1;
 	dupes = pictures = 0;
 	audio_frames = 0;
@@ -1110,12 +1142,14 @@ static int play(int g)
 	t0 = OSGetSystemTime();
 	if (!retro_load_game(&info)) {
 		blog("ERROR load failed: %s", games[g]);
-		return END_LOAD_FAILED;
+		play_failed(bios_find(NULL, 0) ? LOAD_CORE : LOAD_NO_BIOS, NULL);
+		return 0;
 	}
+	load_screen_stage(LOAD_STARTING);
 	retro_get_system_av_info(&av);
-	fps = av.timing.fps > 1.0 ? av.timing.fps : 60.0;
+	pc->fps = av.timing.fps > 1.0 ? av.timing.fps : 60.0;
 	blog("loaded %s in %u ms: %ux%u fps=%.3f rate=%.0f fsraw=%d", names[g], (unsigned)OSTicksToMilliseconds(OSGetSystemTime() - t0),
-	     av.geometry.base_width, av.geometry.base_height, fps, av.timing.sample_rate, wiiu_fsraw_state);
+	     av.geometry.base_width, av.geometry.base_height, pc->fps, av.timing.sample_rate, wiiu_fsraw_state);
 	/* both Saturn ports: a standard digital pad */
 	retro_set_controller_port_device(0, RETRO_DEVICE_JOYPAD);
 	retro_set_controller_port_device(1, RETRO_DEVICE_JOYPAD);
@@ -1131,12 +1165,13 @@ static int play(int g)
 	gxr_bench_frame(1);
 	retro_run();
 	frame_no = 1;
+	load_screen_stage(LOAD_FIRST_FRAME);
 	timing_reseed();
 	blog("machine: cartridge %s, backup RAM %u bytes, region %s, clock %s", cart_name(), (unsigned)backup_file_size,
 	     retro_get_region() == RETRO_REGION_PAL ? "PAL" : "NTSC", cfg_fixedtime ? "fixed (test)" : "the console's");
 	ui_hide();
 	input_swallow_held();	/* the A that chose the game */
-	prev_all = input_all;
+	pc->prev_all = input_all;
 #if !KR_RELEASE	/* diag builds: test_loadstate */
 	if (cfg_loadstate[0]) {
 		char p[500];
@@ -1144,122 +1179,163 @@ static int play(int g)
 		state_load_file(p, "test");
 	}
 #endif
+	return 1;
+}
 
-	period = (OSTime)(OSSecondsToTicks(1) / fps);
-	t_win = OSGetSystemTime();
-	next_due = t_win + period;
-	under0 = audio_ax_underruns_total;
+/* the controls before a frame: system, quit combo, pause menu, state slots, scene recorder; END_* or -1 */
+static int play_input(int g, struct pace *pc)
+{
+	uint32_t pressed;
+	int end = -1;
+
+	if (!player_running())
+		return END_SYSTEM;
+	input_read();
+	pressed = input_all & ~pc->prev_all;
+	pc->prev_all = input_all;
+	if (input_quit_hold >= 60)
+		return END_QUIT_COMBO;
+	if (pressed & PB_HOME) {
+		int r;
+		bup_flush(1, "pause menu");
+		r = menu_ingame(names[g]);
+		if (r == MENU_TO_LIST)
+			end = END_TO_LIST;
+		else if (r == MENU_QUIT)
+			end = !player_running() ? END_SYSTEM : END_QUIT_MENU;
+		if (end >= 0)
+			return end;
+		pc->prev_all = input_all;	/* the button that closed the menu is not a new press */
+		input_swallow_held();
+		input_read();
+		pc->held = 1;
+	}
+	if ((input_all & PB_MINUS) && (pressed & PB_L))
+		state_save_slot(1);
+	if ((input_all & PB_MINUS) && (pressed & PB_R))
+		state_load_slot(1);
+#if !KR_RELEASE
+	if ((input_all & PB_MINUS) && (pressed & PB_ZL)) {	/* record scene / stop */
+		if (scene_recording())
+			scene_rec_stop("minus+ZL");
+		else
+			scene_rec_start();
+		pc->held = 1;	/* the state or log write is not the game being late */
+	}
+#endif
+	if (pc->held) {	/* after the pause menu: the clock moved on, that is not the game being late */
+		pc->held = 0;
+		pc->next_due = OSGetSystemTime() + pc->period;
+	}
+	return -1;
+}
+
+/* one emulated frame, its time without the wait for the audio clock; paced by a timer without AX */
+static void play_run_frame(struct pace *pc)
+{
+	uint32_t us, waited0;
+	OSTime t0, t1;
+
+	scene_rec_frame();
+	waited0 = audio_ax_waited_ms;
+	gxr_bench_frame((uint32_t)frame_no + 1);
+	t0 = OSGetSystemTime();
+	retro_run();
+	t1 = OSGetSystemTime();
+	frame_no++;
+	/* the emulation's own time for the frame: without the wait for the audio clock */
+	us = (uint32_t)OSTicksToMicroseconds(t1 - t0);
+	us -= (audio_ax_waited_ms - waited0) * 1000u < us ? (audio_ax_waited_ms - waited0) * 1000u : us;
+	pc->work_us += us;
+	pc->win_work_us += us;
+	pc->win_frames++;
+	if (us > (uint32_t)(1e6 / pc->fps))
+		pc->win_late++;
+	if (!audio_ok) {	/* no AX: a timer paces the frames, without catching up after a slow stretch */
+		OSTime now = OSGetSystemTime();
+		if (now < pc->next_due)
+			OSSleepTicks(pc->next_due - now);
+		else if (now - pc->next_due > 4 * pc->period)
+			pc->next_due = now;
+		pc->next_due += pc->period;
+	}
+}
+
+/* after a frame: backup RAM, diag hashes, the scene recorder, the PACE window; END_EXIT_FRAMES or -1 */
+static int play_after_frame(struct pace *pc)
+{
+	int end = -1;
+
+	if (BupRamWritten) {
+		OSTime now = OSGetSystemTime();
+		if (!bup_dirty_since)
+			bup_dirty_since = now;
+		if (now - bup_dirty_since >= (OSTime)OSSecondsToTicks(BUP_SETTLE_S))
+			bup_flush(0, "in game");
+	}
+#if !KR_RELEASE	/* diag builds: memory hashes in the log */
+	if (cfg_hash_every && frame_no % cfg_hash_every == 0) {
+		mem_hash_line("MEM", game_name);
+		blog("FRAME %s f=%d ahash=%08x audio_frames=%u", game_name, frame_no, ahash, (unsigned)audio_frames);
+	}
+#endif
+	scene_rec_after_frame();
+#if !KR_RELEASE	/* diag builds: the memory hashes of the 8 frames after a save or load */
+	if (state_watch > 0) {
+		char w[40];
+		snprintf(w, sizeof(w), "%s +%d", state_watch_what, 9 - state_watch);
+		mem_hash_line("STATEHASH", w);
+		state_watch--;
+	}
+#endif
+	if (pc->win_frames >= 600) {
+		double secs = OSTicksToMicroseconds(OSGetSystemTime() - pc->t_win) / 1e6;
+		blog("PACE %s f=%d frames=%u fps=%.2f late=%u work_ms=%.2f underruns=%u", game_name, frame_no,
+		     (unsigned)pc->win_frames, pc->win_frames / secs, (unsigned)pc->win_late, pc->win_work_us / 1000.0 / pc->win_frames,
+		     (unsigned)(audio_ax_underruns_total - pc->under0));
+		pc->t_win = OSGetSystemTime();
+		pc->win_frames = pc->win_late = 0;
+		pc->win_work_us = 0;
+		pc->under0 = audio_ax_underruns_total;
+	}
+#if !KR_RELEASE	/* diag builds: exit_frames */
+	if (exit_frames_left > 0 && --exit_frames_left == 0)
+		end = END_EXIT_FRAMES;
+#endif
+	return end;
+}
+
+static int play(int g)
+{
+	struct pace pc;
+	int end = -1;
+
+	memset(&pc, 0, sizeof(pc));
+	snprintf(game_name, sizeof(game_name), "%s", names[g]);
+	settings_load_game(g);
+	load_screen_game(names[g], games[g]);
+	load_screen_stage(LOAD_READING);
+	if (!play_disc_ok(g))
+		return END_LOAD_FAILED;
+	play_identify(g);
+	if (!play_load(g, &pc))
+		return END_LOAD_FAILED;
+
+	pc.period = (OSTime)(OSSecondsToTicks(1) / pc.fps);
+	pc.t_win = OSGetSystemTime();
+	pc.next_due = pc.t_win + pc.period;
+	pc.under0 = audio_ax_underruns_total;
 
 	while (end < 0) {
-		uint32_t pressed, us, waited0;
-		OSTime t1;
-		if (!player_running()) {
-			end = END_SYSTEM;
+		end = play_input(g, &pc);
+		if (end >= 0)
 			break;
-		}
-		input_read();
-		pressed = input_all & ~prev_all;
-		prev_all = input_all;
-		if (input_quit_hold >= 60) {
-			end = END_QUIT_COMBO;
-			break;
-		}
-		if (pressed & PB_HOME) {
-			int r;
-			bup_flush(1, "pause menu");
-			r = menu_ingame(names[g]);
-			if (r == MENU_TO_LIST)
-				end = END_TO_LIST;
-			else if (r == MENU_QUIT)
-				end = !player_running() ? END_SYSTEM : END_QUIT_MENU;
-			if (end >= 0)
-				break;
-			prev_all = input_all;	/* the button that closed the menu is not a new press */
-			input_swallow_held();
-			input_read();
-			held = 1;
-		}
-		if ((input_all & PB_MINUS) && (pressed & PB_L))
-			state_save_slot(1);
-		if ((input_all & PB_MINUS) && (pressed & PB_R))
-			state_load_slot(1);
-#if !KR_RELEASE
-		if ((input_all & PB_MINUS) && (pressed & PB_ZL)) {	/* record scene / stop */
-			if (scene_recording())
-				scene_rec_stop("minus+ZL");
-			else
-				scene_rec_start();
-			held = 1;	/* the state or log write is not the game being late */
-		}
-#endif
-		if (held) {	/* after the pause menu: the clock moved on, that is not the game being late */
-			held = 0;
-			next_due = OSGetSystemTime() + period;
-		}
-
-		scene_rec_frame();
-		waited0 = audio_ax_waited_ms;
-		gxr_bench_frame((uint32_t)frame_no + 1);
-		t0 = OSGetSystemTime();
-		retro_run();
-		t1 = OSGetSystemTime();
-		frame_no++;
-		/* the emulation's own time for the frame: without the wait for the audio clock */
-		us = (uint32_t)OSTicksToMicroseconds(t1 - t0);
-		us -= (audio_ax_waited_ms - waited0) * 1000u < us ? (audio_ax_waited_ms - waited0) * 1000u : us;
-		work_us += us;
-		win_work_us += us;
-		win_frames++;
-		if (us > (uint32_t)(1e6 / fps))
-			win_late++;
-		if (!audio_ok) {	/* no AX: a timer paces the frames, without catching up after a slow stretch */
-			OSTime now = OSGetSystemTime();
-			if (now < next_due)
-				OSSleepTicks(next_due - now);
-			else if (now - next_due > 4 * period)
-				next_due = now;
-			next_due += period;
-		}
-		if (BupRamWritten) {
-			OSTime now = OSGetSystemTime();
-			if (!bup_dirty_since)
-				bup_dirty_since = now;
-			if (now - bup_dirty_since >= (OSTime)OSSecondsToTicks(BUP_SETTLE_S))
-				bup_flush(0, "in game");
-		}
-#if !KR_RELEASE	/* diag builds: memory hashes in the log */
-		if (cfg_hash_every && frame_no % cfg_hash_every == 0) {
-			mem_hash_line("MEM", game_name);
-			blog("FRAME %s f=%d ahash=%08x audio_frames=%u", game_name, frame_no, ahash, (unsigned)audio_frames);
-		}
-#endif
-		scene_rec_after_frame();
-#if !KR_RELEASE	/* diag builds: the memory hashes of the 8 frames after a save or load */
-		if (state_watch > 0) {
-			char w[40];
-			snprintf(w, sizeof(w), "%s +%d", state_watch_what, 9 - state_watch);
-			mem_hash_line("STATEHASH", w);
-			state_watch--;
-		}
-#endif
-		if (win_frames >= 600) {
-			double secs = OSTicksToMicroseconds(OSGetSystemTime() - t_win) / 1e6;
-			blog("PACE %s f=%d frames=%u fps=%.2f late=%u work_ms=%.2f underruns=%u", game_name, frame_no,
-			     (unsigned)win_frames, win_frames / secs, (unsigned)win_late, win_work_us / 1000.0 / win_frames,
-			     (unsigned)(audio_ax_underruns_total - under0));
-			t_win = OSGetSystemTime();
-			win_frames = win_late = 0;
-			win_work_us = 0;
-			under0 = audio_ax_underruns_total;
-		}
-#if !KR_RELEASE	/* diag builds: exit_frames */
-		if (exit_frames_left > 0 && --exit_frames_left == 0)
-			end = END_EXIT_FRAMES;
-#endif
+		play_run_frame(&pc);
+		end = play_after_frame(&pc);
 	}
 	scene_rec_stop("game closes");
 	blog("PACE_TOTAL %s frames=%d work_ms=%.2f dupes=%u pictures=%u audio_samples=%u", game_name, frame_no,
-	     frame_no ? work_us / 1000.0 / frame_no : 0.0, dupes, pictures, (unsigned)audio_frames);
+	     frame_no ? pc.work_us / 1000.0 / frame_no : 0.0, dupes, pictures, (unsigned)audio_frames);
 	if (end != END_SYSTEM)
 		bup_flush(1, "game closes");
 	retro_unload_game();	/* the core writes the backup RAM file here too */
@@ -1306,11 +1382,20 @@ static void leave(int system_exit, int relaunch)
 
 #define RELAUNCH_NOTE HOME_DIR "/relaunch.txt"
 
+/* the core's version (libretro library_version, "v2.7.0 ..."), for the splash */
+static const char *core_version(void)
+{
+	struct retro_system_info si;
+	memset(&si, 0, sizeof(si));
+	retro_get_system_info(&si);
+	return si.library_version ? si.library_version : "";
+}
+
 int main(int argc, char **argv)
 {
 	const char *exit_path = "launcher HOME";
 	char message[200] = "";
-	int i, system_exit = 0, relaunch = 0;
+	int i, system_exit = 0, relaunch = 0, relaunched = 0;
 	struct stat st;
 	(void)argc;
 	(void)argv;
@@ -1339,6 +1424,7 @@ int main(int argc, char **argv)
 		remove(RELAUNCH_NOTE);
 		blog("relaunch: back to the game list (no autostart)");
 		cfg_autostart[0] = 0;
+		relaunched = 1;
 	}
 
 	/* the core's options: kronos_bench's defaults, the recompiler, then config.txt's kronos_ keys (read above) win */
@@ -1382,6 +1468,9 @@ int main(int argc, char **argv)
 		audio_ax_pace = 1;	/* the audio clock paces the emulation */
 	}
 	blog("audio: AX %s", audio_ok ? "up, pacing by the audio clock" : "off (timer pacing)");
+	/* the splash: at a start from the Wii U Menu, not after a restart to the game list nor for autostart (tests) */
+	if (render_ok && cfg_splash && !relaunched && !cfg_autostart[0])
+		splash_show(core_version());
 
 	{
 		int g = menu_launcher(cfg_autostart, message), end;
