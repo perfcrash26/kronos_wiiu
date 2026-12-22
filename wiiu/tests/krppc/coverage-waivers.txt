@@ -1,0 +1,37 @@
+# H15 (wiiu/tools/krppc-coverage.sh): lines of wiiu/sh2_ppc the unit suite does not run, each with its reason.
+# <file> | <function or *> | <text of the line, * or /regex/> | <reason>
+
+# guards no input reaches
+krppc.c | krppc_emit_word | J.overflow = 1; | the buffer holds 8192 words; a block has at most 32 instructions
+krppc.c | krppc_patch | return; | a patch site outside the buffer: only after the overflow above
+krppc.c | krppc_cold_new | * | more cold exits than COLD_MAX: a 32-instruction block makes fewer
+krppc.c | krppc_compile | return -1; | a block too big for the buffer: the overflow above
+krppc.c | emit_stubs | abort(); | the stubs do not fit STUB_WORDS: their size is fixed at build time
+krppc.c | krppc_link | return; | a link record outside the pool: records are made by emit_block only
+krppc.c | krppc_discarded | return; | a discard before the code area exists: the suite makes it at the start
+krppc.c | jc_fill | jc_clear(e); | another thread discards the block between krppc_link's test and the fill: a window of a few instructions
+krppc.c | mirror_insn | mirror_kill(ra); | a load with update: the emitters use none
+krppc.c | mirror_insn | /^(default: .*forget everything|break;)/ | an opcode the emitters do not use (the safe answer: forget all)
+krblk_pool.c | krblk_i_discard | return; | a block already dead: its callers test first; kept for another thread's race
+krblk_pool.c | krblk_touch | return; | no pool yet, or an area without blocks: the pool is made at the suite's start
+
+# allocation failures
+krblk_pool.c | blk_alloc | * | malloc failed: the pool is given up
+krblk_pool.c | krblk_i_build | return NULL; | malloc of the pool failed
+krblk.c | krblk_init | return ret; | the interpreter's tables could not be allocated
+krblk.c | krblk_why_start | return -1; | bench why=: malloc of the krwhy tables failed
+krppc_host_sim.c | krppc_cc_alloc | return -1; | malloc of the simulated code area failed
+
+# measurement only (off in releases): profiler, ledger, event counters, hotness of the handlers' core, replay
+krppc_meas.c | krppc_meas_stub_frame | * | profiler on when the stubs are emitted: the console samples by stack pointer
+krppc.c | krppc_compile_copy | * | the replay measurement's second copy of a block (krreplay.h)
+krblk.c | * | /^(krreplay_capture|krp_enter|krp_block|krhot_note)\(/ | replay, event counters, hotness on the handlers' core (10): counters only (krblk_exec's inline parts: gcov names no function; every such call in krblk.c is there)
+krblk_pool.c | krblk_i_peek | return NULL; | ledger, profiler: a PC in an area without blocks
+krblk.c | prof_q_begin | * | profiler: the poll addresses of a busy-wait loop
+krblk_notify.c | krblk_write_notify_body | KRL_TALLY(KRL_C_NOTIFY_HITS, 1); | ledger count
+
+# the x86 host file's image dump (jitdump=1, H13)
+krppc_host_sim.c | krppc_set_host | * | the console's host operations: empty on x86
+krppc_host_sim.c | jd_commit | * | allocation failure, the same image seen again, the table full: the dump only
+krppc_host_sim.c | jd_fold | return; | words that belong to no dumped image (the stubs)
+krppc_host_sim.c | krppc_jdump | continue; | an image that never ran
