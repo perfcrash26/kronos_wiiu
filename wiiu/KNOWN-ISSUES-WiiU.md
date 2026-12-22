@@ -2,6 +2,11 @@
 
 Latest first.
 
+## Exp2
+
+- **Speed:** 56 to 91 %, so sound still stutters.
+- The Exp1 items below still apply, except the shader compile at a game's first start (gone).
+
 ## Exp1
 
 - **Speed:** about half speed, so sound stutters.

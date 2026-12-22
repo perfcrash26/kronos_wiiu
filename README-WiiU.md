@@ -2,19 +2,20 @@
 
 A native Wii U port of **Kronos**, the most recently updated fork of Yabause.
 
-NOTICE: this is an experimental build, not a release. The 3D games tested run at about half to two thirds of full
-speed, so their sound stutters. It is a test bed for performance and usability work on the Wii U.
+NOTICE: this is an experimental build, not a release. The 3D games tested run at 56 to 91 percent of full speed,
+so their sound stutters. It is a test bed for performance and usability work on the Wii U.
 
 This project only exists because of the work of the Kronos and Yabause developers and everyone before them, the
 libretro project, the CafeGLSL shader compiler, the wut toolchain and the Wii U homebrew community.
 
-**Version Exp1** (based on Kronos 2.7.0, upstream commit `e21fe2f98`).
+**Version Exp2** (based on Kronos 2.7.0, upstream commit `e21fe2f98`).
 
 See: AI / Claude Disclosure below
 
-## Status as of Exp1
+## Status as of Exp2
 
-Games boot and most major glitches are fixed. About half speed in the 4 test games; see [benches](wiiu/BENCHES-WiiU.md).
+Games boot and most major glitches are fixed. 56 to 91 % of full speed in the 3 measured games (Exp1: 48 to 61 %);
+see [benches](wiiu/BENCHES-WiiU.md). What changed: [build notes](wiiu/BUILD-NOTES-WiiU.md).
 
 See also:
 
@@ -30,10 +31,7 @@ Requires a Wii U running the Aroma homebrew environment, your own Saturn BIOS an
 2. Put the Saturn BIOS in `sd:/wiiu/kronos/system/`, named `mpr-17933.bin` or `saturn_bios.bin`.
 3. Put your games in `sd:/wiiu/kronos/games/`: `.cue` with its track files, `.chd` or `.iso`. One folder per game is
    fine (one level deep).
-4. Launch **Kronos player** from the Wii U Menu and pick a game.
-
-The first time a game starts, the renderer compiles its shaders, which takes a few seconds; they are kept on the
-card, so later starts are quick.
+4. Launch **Kronos Exp2** from the Wii U Menu and pick a game.
 
 Files under `sd:/wiiu/kronos/` (the app creates all but the first two):
 
@@ -44,7 +42,6 @@ Files under `sd:/wiiu/kronos/` (the app creates all but the first two):
 | `saves/kronos/saturn/<game>.ram` | the games' own saves (backup RAM) |
 | `states/` | save states: `<game>.state1` to `.state4` (plus `.cart` for RAM-cartridge games) |
 | `scenes/` | recorded scenes |
-| `shaders/` | the renderer's compiled shaders |
 | `settings.txt`, `gamecfg/<game>.txt`, `last.txt` | settings, written by the menus |
 
 Backup RAM is written to the card shortly after a game saves, when the pause menu opens and when the game closes;
@@ -73,6 +70,9 @@ Street Fighter) make different choices under each setting; that is expected.
 
 On the Controls page (Y in the game list): who is player 1, either the GamePad and the first controller together
 (the second controller is player 2), or the GamePad alone (the first controller is player 2). Saved for all games.
+
+The splash is the Wii U Menu's loading picture; `splash=1` in `settings.txt` adds the app's own (3 seconds, A
+skips it, with the version and commit).
 
 ## Controls
 
@@ -111,10 +111,11 @@ See [BUILDING-WiiU.md](wiiu/BUILDING-WiiU.md).
 - **Musashi** — Karl Stenerud's 68000 core, used for the Saturn's sound CPU.
 - **nullDC for the Wii / Wii U** — the PowerPC instruction emitters the SH-2 recompiler uses.
 - **libchdr**, with FLAC, zlib and the LZMA SDK — CHD disc images.
-- **CafeGLSL** — Exzap's GLSL compiler for the Wii U, based on Mesa; compiles the renderer's shaders on the console.
+- **CafeGLSL** — Exzap's GLSL compiler for the Wii U, based on Mesa; compiles the renderer's shaders (the app ships
+  them compiled).
 - **wut** (Wii U toolchain & library) — the devkitPro / wut team.
 - **Aroma** and the Wii U homebrew community.
-- **Wii U port & optimizations** — perfcrash26, with Claude (see below).
+- **Wii U port & optimizations** — perfcrash26, with Claude Opus 5.5 (see below).
 
 Licences and notices for all of these: [THIRD-PARTY-NOTICES-WiiU.md](wiiu/THIRD-PARTY-NOTICES-WiiU.md); the same
 texts are inside the app (`THIRD-PARTY-NOTICES.txt`, `COPYING.txt`). Kronos and this port are under the GNU General
@@ -125,7 +126,7 @@ team: see the disclaimer in [README.md](README.md).
 
 This Wii U port — the SH-2 recompiler, the CPU scheduling, the GX2 renderer, the threading and multi-core layout,
 the big-endian fixes, the AX audio, the player app, and the build and test tooling — was developed by perfcrash26
-working with **Claude (Anthropic's AI coding assistant, via Claude Code)**. Claude wrote and edited the code, ran
-the build-and-test cycles, and analyzed the profiling data; every change was directed and reviewed, and tested in
-an emulator and on real hardware (see [known issues](wiiu/KNOWN-ISSUES-WiiU.md) for what is not yet tested on a
-console). The Kronos emulator is the work of its developers (see Credits).
+working with **Claude Opus 5.5 (Anthropic's AI coding assistant, via Claude Code)**. Claude wrote and edited the
+code, ran the build-and-test cycles, and analyzed the profiling data; every change was directed and reviewed, and
+tested in an emulator and on real hardware (see [known issues](wiiu/KNOWN-ISSUES-WiiU.md) for what is not yet tested
+on a console). The Kronos emulator is the work of its developers (see Credits).

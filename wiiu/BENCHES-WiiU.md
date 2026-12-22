@@ -3,6 +3,22 @@
 Measured on a Wii U with `wiiu/bench` (the player's emulation, default settings), from a save state over 1,200
 frames. 100% = full speed. Runs repeat within half a point.
 
+## Exp2
+
+The Exp1 scenes and turns, 1,260 frames, two runs each (within 0.25 ms a frame), on the release build's core
+settings (`STRICT_FP=1`: strict floating point).
+
+| Game | Speed | Exp1 |
+|---|---|---|
+| NiGHTS into Dreams | 81.3% | 61% |
+| Sonic R | 90.8% | 58% |
+| Marvel Super Heroes vs. Street Fighter | 56.5% | 48.5% |
+| Contra: Legacy of War | not measured | not measured |
+
+Measured on a core built without `STRICT_FP`: poll loops in one step save 3.3 ms a frame in NiGHTS and 3.6 ms in
+Sonic R (none in MSHvSF); taking discarded blocks back saves 1.0 to 1.4 ms in each game. Without both: 66.7% /
+72.3% / 54.7%.
+
 ## Exp1
 
 | Game | Speed | Scene | Notes |

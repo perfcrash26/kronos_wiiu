@@ -4,9 +4,15 @@ Users: see [README-WiiU.md](../../README-WiiU.md). Building: see [BUILDING-WiiU.
 
 ## Builds
 
-`KR_RELEASE=1` on `build-core.sh` and `build-player.sh` makes the release ("Exp1"): no logging, no measurement, no
-test hooks. Without it you get "Exp1 diag", with logging and the test hooks below. `BUILD_ID=<tag>` adds a tag to
+`KR_RELEASE=1` on `build-core.sh` and `build-player.sh` makes the release ("Exp2"): no logging, no measurement, no
+test hooks. Without it you get "Exp2 diag", with logging and the test hooks below. `BUILD_ID=<tag>` adds a tag to
 the tile.
+
+## Screens
+
+The splash (`splash.c`, only with `splash=1`, not for autostart nor after a restart to the game list) and the
+loading screen (`load_screen.c`) are drawn with `ui/ui.c`; `wiiu/tests/player` renders them on x86 and compares them
+with reference pictures.
 
 ## Test hooks (diag only)
 

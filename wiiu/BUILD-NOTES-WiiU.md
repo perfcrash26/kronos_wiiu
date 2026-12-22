@@ -2,6 +2,20 @@
 
 Latest first. Speeds: [BENCHES-WiiU.md](BENCHES-WiiU.md). Issues: [KNOWN-ISSUES-WiiU.md](KNOWN-ISSUES-WiiU.md).
 
+## Exp2
+
+- SH-2 recompiler: jumps through registers find their target in generated code (jump cache); poll loops on Work
+  RAM or the FRT skip their idle turns in one step; a discarded block found unchanged is taken back without a
+  compile.
+- Fixed: mac.l / mac.w could run on after their block was discarded (Exp1); a state loaded inside an interrupt
+  handler kept interrupts blocked.
+- Renderer on gxcore, the port's GX2 library (copied in `wiiu/gxcore`); shaders compiled offline, so a game's first
+  start no longer waits for them; frame pacing.
+- Sound: AX set up on its own thread; fewer waits for the sound frame.
+- Player: a splash (the Wii U Menu's loading picture; `splash=1` in `settings.txt` adds the app's own) and a
+  loading screen with the start's stages and, when a game cannot start, the reason.
+- Tests: recompiler unit tests, planted faults and gates in `wiiu/tests/krppc` (see its README).
+
 ## Exp1
 
 First build, on Kronos 2.7.0 (`e21fe2f98`).
