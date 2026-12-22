@@ -1,0 +1,14 @@
+# krppc-mutation: a context field mirrored in a register outlives a call of C | expect: F2a
+diff --git a/wiiu/sh2_ppc/krppc.c b/wiiu/sh2_ppc/krppc.c
+index a53e22325..fe333f229 100644
+--- a/wiiu/sh2_ppc/krppc.c
++++ b/wiiu/sh2_ppc/krppc.c
+@@ -83,7 +83,7 @@ static void mirror_insn(u32 insn)
+       break;
+    case 18:                                           /* b, bl */
+    case 16:                                           /* bc, bcl */
+-      if (insn & 1)
++      if (0)
+          mirror_reset();
+       break;
+    case 19:                                           /* bclr(l), bcctr(l), cr ops */

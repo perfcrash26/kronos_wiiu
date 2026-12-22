@@ -1,0 +1,14 @@
+# krppc-mutation: a miss after a slot that set doNotInterrupt does not store it | expect: F3g
+diff --git a/wiiu/sh2_ppc/krppc.c b/wiiu/sh2_ppc/krppc.c
+index c2c8abf5f..babe15ac5 100644
+--- a/wiiu/sh2_ppc/krppc.c
++++ b/wiiu/sh2_ppc/krppc.c
+@@ -237,7 +237,7 @@ static void emit_jump_stub(int cpu, int dni)
+    ppc_mtctr(X0);
+    ppc_bctr();
+    patch(miss, J.P);
+-   if (dni)
++   if (0 && dni)   /* PLANTED */
+    {
+       ppc_li(X0, 1);
+       ppc_stb(X0, RCTX, OFF_DNI);

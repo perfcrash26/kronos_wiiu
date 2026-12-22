@@ -1,0 +1,14 @@
+# krppc-mutation: mov @Rm+,Rm (Rn == Rm) increments over the loaded value (C0.6 anyreg) | expect: H4c,H4d
+diff --git a/wiiu/sh2_ppc/krppc_ops.c b/wiiu/sh2_ppc/krppc_ops.c
+index 5099d0472..0e0e2bc79 100644
+--- a/wiiu/sh2_ppc/krppc_ops.c
++++ b/wiiu/sh2_ppc/krppc_ops.c
+@@ -657,7 +657,7 @@ int emit_native(int k, u32 insn, u32 pc)
+    ld_inc:
+       get_r(XA, m);
+       put_r(emit_load(size), n);
+-      if (n != m)
++      if (1)   /* PLANTED FAULT: increments over the loaded value */
+          step_r(m, size);
+       break;
+    case KRK_movli:

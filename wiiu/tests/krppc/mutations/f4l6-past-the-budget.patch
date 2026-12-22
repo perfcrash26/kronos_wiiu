@@ -1,0 +1,12 @@
+# krppc-mutation: the budget test before the closed form dropped (a turn that ended past the budget, a cut or a stop adds turns) | expect: F4Lb,F4Ld
+--- a/wiiu/sh2_ppc/krppc_poll.c
++++ b/wiiu/sh2_ppc/krppc_poll.c
+@@ -464,7 +464,7 @@
+ 
+    TAG(BODY);
+    ppc_cmplw(RCYC, RBUD);
+-   skip[ns++] = bc_fwd(BO_FALSE, BI_CR0_LT);
++   /* PLANTED: no budget test */
+    poll_same_state(snap, skip, &ns, &f, &t);
+    a = poll_read_addr(p, ram);
+    join = poll_ftcsr_k(b, p, f, t, a, skip, &ns);

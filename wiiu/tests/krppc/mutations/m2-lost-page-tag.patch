@@ -1,0 +1,13 @@
+# krppc-mutation: a decoded page loses its code tag (stores into it stay inline, no discard) | expect: U6a
+--- a/wiiu/sh2_ppc/krblk_pool.c
++++ b/wiiu/sh2_ppc/krblk_pool.c
+@@ -236,8 +236,7 @@
+ void krblk_decoded(int cpu, int id, u32 idx)
+ {
+    const int area = area_of_id[id];
+-   if (area == KRBLK_AREA_LWRAM || area == KRBLK_AREA_HWRAM)
+-      krblk_codepg[area - 1][idx >> 7] |= (u8)(KRBLK_PG_CODE_M << cpu);
++   (void)area;   /* MUTATION: decoded code pages are not tagged */
+ }
+ 
+ //////////////////////////////////////////////////////////////////////////////

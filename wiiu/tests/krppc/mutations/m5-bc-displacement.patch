@@ -1,0 +1,14 @@
+# krppc-mutation: patch() drops the sign bit of a bc displacement | expect: U8
+diff --git a/wiiu/sh2_ppc/krppc.c b/wiiu/sh2_ppc/krppc.c
+index 6f5de8d00..0d4231fcb 100644
+--- a/wiiu/sh2_ppc/krppc.c
++++ b/wiiu/sh2_ppc/krppc.c
+@@ -197,7 +197,7 @@ void patch(int site, int target)
+    if ((J.buf[site] >> 26) == 18)
+       J.buf[site] = (J.buf[site] & ~0x03FFFFFCu) | ((u32)off & 0x03FFFFFC);
+    else
+-      J.buf[site] = (J.buf[site] & ~0xFFFCu) | ((u32)off & 0xFFFC);
++      J.buf[site] = (J.buf[site] & ~0xFFFCu) | ((u32)off & 0x7FFC);   /* MUTATION: bc displacement loses its sign */
+ }
+ 
+ cold_rec *cold_new(int type, int site)

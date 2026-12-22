@@ -1,0 +1,12 @@
+# krppc-mutation: a device store of the core is lost (one of 100) | expect: P2a,P2b
+--- a/wiiu/tests/krppc/krppcu_play.c
++++ b/wiiu/tests/krppc/krppcu_play.c
+@@ -159,6 +159,8 @@
+ 	u32 tag, a, t, d;
+ 
+ 	if (bad)
++		return 0;
++	if (write && ps.writes % 100 == 50 && ps.writes++)
+ 		return 0;
+ 	write ? ps.writes++ : ps.reads++;
+ 	if (!have(1))

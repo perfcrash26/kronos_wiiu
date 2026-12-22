@@ -1,0 +1,12 @@
+# krppc-mutation: FTCSR poll ignores the timer's limit | expect: F4Lc,F4Lf
+--- a/wiiu/sh2_ppc/krppc_poll.c
++++ b/wiiu/sh2_ppc/krppc_poll.c
+@@ -292,7 +292,7 @@
+       lim = sh->onchip.OCRB;
+    room = ((lim - frc) << s) - sh->frc.leftover;   /* > 0: frc < lim, leftover < 1 << shift */
+    kf = c ? (room - 1) / c : 0;
+-   if (kf >= kb)
++   if (1)   /* PLANTED */
+       return kb;
+    krppc_poll_limited++;
+    return kf;

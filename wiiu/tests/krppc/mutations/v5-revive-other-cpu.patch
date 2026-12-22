@@ -1,0 +1,43 @@
+# krppc-mutation: F5: one hint table for both CPUs, the CPU not checked | expect: F5r
+--- a/wiiu/sh2_ppc/krblk_revive.c
++++ b/wiiu/sh2_ppc/krblk_revive.c
+@@ -29,8 +29,8 @@
+ 
+ void krblk_i_revive_note(const krblk *b)
+ {
+-   ghost[b->cpu][GHOST_AT(b->pc)] = (u32)(b - pool);
+-   ghost_cc[b->cpu][GHOST_AT(b->pc)] = krppc_cc_gen;
++   ghost[0][GHOST_AT(b->pc)] = (u32)(b - pool);
++   ghost_cc[0][GHOST_AT(b->pc)] = krppc_cc_gen;
+ }
+ 
+ void krblk_i_revive_forget(void)
+@@ -47,16 +47,16 @@
+    the pages again, so a touch discards it as before. */
+ krblk *blk_revive(int cpu, int area, u32 idx, u32 pc, const opcode_func *code, u32 mask)
+ {
+-   const u32 o = ghost[cpu][GHOST_AT(pc)];
++   const u32 o = ghost[0][GHOST_AT(pc)];
+    u32 *slot = &table[cpu][area][idx];
+    krblk *b;
+    u8 f;
+    int k;
+ 
+-   if (!o || o >= pool_used || *slot || ghost_cc[cpu][GHOST_AT(pc)] != krppc_cc_gen)
++   if (!o || o >= pool_used || *slot || ghost_cc[0][GHOST_AT(pc)] != krppc_cc_gen)
+       return NULL;   /* the code area was emptied since (a flush, or a reset of the code area alone) */
+    b = &pool[o];
+-   if (!b->dead || b->swept || !b->code || b->in_head || b->pc != pc || b->cpu != cpu || b->area != area || b->idx != idx)
++   if (!b->dead || b->swept || !b->code || b->in_head || b->pc != pc || b->area != area || b->idx != idx)
+       return NULL;
+    for (k = 0; k < b->n; k++)
+    {
+@@ -79,7 +79,7 @@
+       krblk_revive_miss++;
+       return NULL;
+    }
+-   ghost[cpu][GHOST_AT(pc)] = 0;
++   ghost[0][GHOST_AT(pc)] = 0;
+    for (k = 0; k < b->n; k++)
+       b->fn[k] = code[idx + k];
+    *slot = o;

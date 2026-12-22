@@ -1,0 +1,14 @@
+# krppc-mutation: an emitter path no test reaches (correct code, only for one length, place and constant) | expect: H15 | bin: coverage
+diff --git a/wiiu/sh2_ppc/krppc_ops.c b/wiiu/sh2_ppc/krppc_ops.c
+index 5099d0472..4ccbddf98 100644
+--- a/wiiu/sh2_ppc/krppc_ops.c
++++ b/wiiu/sh2_ppc/krppc_ops.c
+@@ -190,6 +190,8 @@ int emit_native(int k, u32 insn, u32 pc)
+       break;
+    case KRK_addi:
+       v = get_r(XV, n);
++      if (J.b->n == 29 && (J.b->pc & 0xFE) == 0xA2 && imm == 0x5A)
++         ppc_ori(v, v, 0);   /* planted */
+       ppc_addi(v, v, (s8)imm);
+       put_r(v, n);
+       break;

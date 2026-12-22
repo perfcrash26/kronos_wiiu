@@ -1,0 +1,12 @@
+# krppc-mutation: an interrupt hook (or a store) on the last word of a block leaves the block alive: the interrupt comes late | expect: H14a,H14b
+--- a/wiiu/sh2_ppc/krblk_pool.c
++++ b/wiiu/sh2_ppc/krblk_pool.c
+@@ -224,7 +224,7 @@
+       if (t[s])
+       {
+          krblk *b = &pool[t[s]];
+-         if (b->end > idx)
++         if (b->end > idx + 1)   /* MUTATION */
+          {
+             KRL_TALLY(KRL_C_DISC_TOUCH, !b->dead);
+             blk_discard(b);

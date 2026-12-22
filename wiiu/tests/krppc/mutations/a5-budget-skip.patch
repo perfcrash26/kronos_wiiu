@@ -1,0 +1,12 @@
+# krppc-mutation: no budget test after add #imm (batch-2a f5) | expect: U4b,H4b
+--- a/wiiu/sh2_ppc/krppc.c
++++ b/wiiu/sh2_ppc/krppc.c
+@@ -480,6 +480,8 @@
+    }
+    if (last)
+       end_link(pc + 2, sets_dni(k));
++   else if (k == KRK_addi)
++      ;   /* PLANTED: no loop test */
+    else if (!sets_dni(k) || J.slow)
+    {
+       // the loop test; after an instruction that set doNotInterrupt the loop goes on whatever the

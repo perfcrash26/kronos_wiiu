@@ -1,0 +1,12 @@
+# krppc-mutation: the counter not added | expect: F4Lb,F4Ld
+--- a/wiiu/sh2_ppc/krppc_poll.c
++++ b/wiiu/sh2_ppc/krppc_poll.c
+@@ -445,7 +445,7 @@
+          const int v = get_r(X11, i);
+          li32(t, (u32)(s32)p->delta[i]);
+          ppc_mullw(t, k, t);
+-         ppc_add(v, v, t);
++         /* PLANTED: ppc_add(v, v, t) */
+          put_r(v, i);
+       }
+    lis_addr(f, A(&krppc_poll_closed));

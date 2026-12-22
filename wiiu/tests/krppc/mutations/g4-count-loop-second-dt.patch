@@ -1,0 +1,14 @@
+# krppc-mutation: a loop with two dt counts as a count loop | expect: F2e
+diff --git a/wiiu/sh2_ppc/krppc_branch.c b/wiiu/sh2_ppc/krppc_branch.c
+index 5c9148d23..ba0260f1e 100644
+--- a/wiiu/sh2_ppc/krppc_branch.c
++++ b/wiiu/sh2_ppc/krppc_branch.c
+@@ -349,7 +349,7 @@ int count_loop(const krblk *b, int *rn, int *ds)
+       const u16 w = b->insn[i];
+       if (w == 0x0009)
+          c++;
+-      else if ((w & 0xF0FF) == 0x4010 && *rn < 0)
++      else if ((w & 0xF0FF) == 0x4010)
+       {
+          *rn = (w >> 8) & 15;
+          c++;

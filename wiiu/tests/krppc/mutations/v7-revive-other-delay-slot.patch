@@ -1,0 +1,12 @@
+# krppc-mutation: F5: a block revived with another delay-slot word | expect: F5r
+--- a/wiiu/sh2_ppc/krblk_revive.c
++++ b/wiiu/sh2_ppc/krblk_revive.c
+@@ -74,7 +74,7 @@
+       krblk_revive_miss++;   /* a build now would go on */
+       return NULL;
+    }
+-   if ((f & KRBLK_DELAY) && idx + b->n <= mask && raw_word(area, idx + b->n) != b->dslot)
++   if (0)
+    {
+       krblk_revive_miss++;
+       return NULL;

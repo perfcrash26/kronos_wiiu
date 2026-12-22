@@ -1,0 +1,14 @@
+# krppc-mutation: a jump that hits goes on past the budget | expect: F3g,F3a,F3b
+diff --git a/wiiu/sh2_ppc/krppc.c b/wiiu/sh2_ppc/krppc.c
+index c2c8abf5f..671777f65 100644
+--- a/wiiu/sh2_ppc/krppc.c
++++ b/wiiu/sh2_ppc/krppc.c
+@@ -224,7 +224,7 @@ static void emit_jump_stub(int cpu, int dni)
+    {
+       TAG(TEST);
+       ppc_cmplw(RCYC, RBUD);
+-      patch(bc_fwd(BO_FALSE, BI_CR0_LT), stub_exit_pc);
++      (void)0;   /* PLANTED */
+    }
+    TAG(STUB);
+    ppc_rlwinm(X0, XA, 2, 17, 28);   /* KRPPC_JC_SLOT(pc) * 8 */

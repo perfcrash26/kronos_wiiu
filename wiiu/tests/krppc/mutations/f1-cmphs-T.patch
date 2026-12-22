@@ -1,0 +1,12 @@
+# krppc-mutation: cmp/hs sets T inverted (batch-1 f1) | expect: U1a
+diff --git a/wiiu/sh2_ppc/krppc_ops.c b/wiiu/sh2_ppc/krppc_ops.c
+--- a/wiiu/sh2_ppc/krppc_ops.c
++++ b/wiiu/sh2_ppc/krppc_ops.c
+@@ -377,6 +377,7 @@
+       else
+       {
+          cr0_bit(z, 0);                  /* not LT */
++         if (k != KRK_cmphs)   /* PLANTED FAULT 1 */
+          ppc_xori(z, z, 1);
+       }
+       set_t(z);

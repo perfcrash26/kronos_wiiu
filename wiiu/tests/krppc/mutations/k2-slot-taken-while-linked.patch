@@ -1,0 +1,14 @@
+# krppc-mutation: a discarded block's pool slot counts as free while jumps into it wait in the queue | expect: F5e | bin: krppc_unit
+diff --git a/wiiu/sh2_ppc/krppc.c b/wiiu/sh2_ppc/krppc.c
+index a53e22325..66d8f7c94 100644
+--- a/wiiu/sh2_ppc/krppc.c
++++ b/wiiu/sh2_ppc/krppc.c
+@@ -692,7 +692,7 @@ int krppc_reclaim(krblk *b)
+    int k;
+ 
+    if (b->in_head)
+-      return 0;
++      (void)0;
+    for (k = 0; k < 2; k++)
+    {
+       u32 *L = b->link[k], *p, rec;

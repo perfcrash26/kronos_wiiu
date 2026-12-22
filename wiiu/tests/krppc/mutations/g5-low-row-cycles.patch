@@ -1,0 +1,14 @@
+# krppc-mutation: a Low Work RAM row change costs 2 cycles, not 4 | expect: F2c
+diff --git a/wiiu/sh2_ppc/krppc_mem.c b/wiiu/sh2_ppc/krppc_mem.c
+index 4d2fdf20f..e2a3cd0fc 100644
+--- a/wiiu/sh2_ppc/krppc_mem.c
++++ b/wiiu/sh2_ppc/krppc_mem.c
+@@ -52,7 +52,7 @@ static void emit_row(int low, int a)
+    ppc_cmplw(row, open);
+    s = bc_fwd(BO_TRUE, BI_CR0_EQ);
+    ppc_stw(row, base, off);
+-   ppc_addi(RCYC, RCYC, low ? 4 : 2);
++   ppc_addi(RCYC, RCYC, 2);   /* PLANTED FAULT */
+    patch(s, J.P);
+    rput2(row, open);
+    if (low)

@@ -1,0 +1,14 @@
+# krppc-mutation: a link jumps one word past its target | expect: U7b,U6e | bin: krppc_unit
+diff --git a/wiiu/sh2_ppc/krppc.c b/wiiu/sh2_ppc/krppc.c
+index 6f5de8d00..09bfce178 100644
+--- a/wiiu/sh2_ppc/krppc.c
++++ b/wiiu/sh2_ppc/krppc.c
+@@ -628,7 +628,7 @@ void krppc_link(u32 rec, krblk *t)
+    L = a->link[(rec - 1) & 1];
+    if (a->dead || !a->code || a->cpu != t->cpu || !L[LNK_SITE] || (L[LNK_SITE] & LNK_LINKED) || L[LNK_PC] != t->pc)
+       return;
+-   off = (s32)((u32)(uintptr_t)t->code - (cc_base + L[LNK_SITE] * 4));
++   off = (s32)((u32)(uintptr_t)t->code - (cc_base + L[LNK_SITE] * 4)) + 4;   /* MUTATION */
+    cc_patch(L[LNK_SITE], 0x48000000u | ((u32)off & 0x03FFFFFC));
+    L[LNK_SITE] |= LNK_LINKED;
+    L[LNK_NEXT] = t->in_head;

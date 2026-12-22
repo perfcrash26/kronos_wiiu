@@ -1,0 +1,23 @@
+# krppc-mutation: mov Rm,@-Rn reads Rm after the decrement (wrong when Rn == Rm; C0.6 anyreg) | expect: H4c,H4d
+diff --git a/wiiu/sh2_ppc/krppc_ops.c b/wiiu/sh2_ppc/krppc_ops.c
+index 5099d0472..30bd73d40 100644
+--- a/wiiu/sh2_ppc/krppc_ops.c
++++ b/wiiu/sh2_ppc/krppc_ops.c
+@@ -730,13 +730,12 @@ int emit_native(int k, u32 insn, u32 pc)
+    case KRK_movwm: size = 2; goto st_dec;
+    case KRK_movlm:
+    st_dec:   /* the store comes first, then Rn changes (the value is Rm before, also when m == n) */
+-      get_r(XB, m);
+-      a = get_r(XA, n);
+-      ppc_addi(a, a, -size);
+-      emit_store(size);
+-      a = get_r(XA, n);
++      a = get_r(XA, n);   /* PLANTED FAULT: Rn changes first, then Rm is read (mov Rm,@-Rm stores Rm - size) */
+       ppc_addi(a, a, -size);
+       put_r(a, n);
++      get_r(XB, m);
++      get_r(XA, n);
++      emit_store(size);
+       break;
+    case KRK_stsmmach: t = OFF_MACH; goto st_push;
+    case KRK_stsmmacl: t = OFF_MACL; goto st_push;

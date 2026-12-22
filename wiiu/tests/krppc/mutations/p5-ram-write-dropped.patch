@@ -1,0 +1,13 @@
+# krppc-mutation: some writes of Work RAM from outside are dropped | expect: P2a,P2b
+--- a/wiiu/tests/krppc/krppcu_play.c
++++ b/wiiu/tests/krppc/krppcu_play.c
+@@ -116,7 +116,8 @@
+ 				return;
+ 			}
+ 			for (i = 0; i < n; i++)
+-				T2WriteByte(c ? LowWram : HighWram, a + i, at[i]);
++				if (ps.ram % 100 < 90)
++					T2WriteByte(c ? LowWram : HighWram, a + i, at[i]);
+ 			at += n;
+ 			ps.ram += n;
+ 			SH2WriteNotify(MSH2, (c ? 0x00200000u : 0x06000000u) | a, n);

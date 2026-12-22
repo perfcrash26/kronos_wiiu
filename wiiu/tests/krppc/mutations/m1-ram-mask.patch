@@ -1,0 +1,13 @@
+# krppc-mutation: inline Work RAM offset masked to 19 bits (addr & 0x7FFFF) | expect: U5a
+diff --git a/wiiu/sh2_ppc/krppc_mem.c b/wiiu/sh2_ppc/krppc_mem.c
+--- a/wiiu/sh2_ppc/krppc_mem.c
++++ b/wiiu/sh2_ppc/krppc_mem.c
+@@ -136,7 +136,7 @@
+ 
+    emit_row(low, a);
+    off = rget(X11);
+-   ppc_rlwinm(off, a, 0, 12, 31);
++   ppc_rlwinm(off, a, 0, 13, 31);   /* MUTATION: addr & 0x7FFFF */
+    if (store)
+    {
+       if (size == 1)

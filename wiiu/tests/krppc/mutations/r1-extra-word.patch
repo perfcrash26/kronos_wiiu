@@ -1,0 +1,12 @@
+# krppc-mutation: one extra word (a PowerPC nop) for the SH-2 nop: same behaviour, other code | expect: H13
+diff --git a/wiiu/sh2_ppc/krppc_ops.c b/wiiu/sh2_ppc/krppc_ops.c
+--- a/wiiu/sh2_ppc/krppc_ops.c
++++ b/wiiu/sh2_ppc/krppc_ops.c
+@@ -168,6 +168,7 @@
+    switch (k)
+    {
+    case KRK_nop:
++      ppc_ori(RCTX, RCTX, 0);   /* PLANTED FAULT */
+       break;
+    case KRK_mov:
+       v = get_r(XV, m);

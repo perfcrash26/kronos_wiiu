@@ -1,0 +1,14 @@
+# krppc-mutation: more discards from another thread than the queue holds: the overflow is not seen, the rest stay linked | expect: F5c
+diff --git a/wiiu/sh2_ppc/krppc.c b/wiiu/sh2_ppc/krppc.c
+index a53e22325..e701a5366 100644
+--- a/wiiu/sh2_ppc/krppc.c
++++ b/wiiu/sh2_ppc/krppc.c
+@@ -751,7 +751,7 @@ int krppc_drain(void)
+    krppc_pending = 0;
+    YabThreadUnLock(defer_mtx);
+    if (full)
+-      return 1;
++      (void)0;
+    for (i = 0; i < n; i++)
+       if (gen[i] == krblk_flush_gen)   /* else the code cache was emptied since */
+          unlink_into(&pool[idx[i]]);

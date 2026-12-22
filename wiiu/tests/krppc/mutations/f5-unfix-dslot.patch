@@ -1,0 +1,23 @@
+# krppc-mutation: a delay slot compiled with the abus state not restored (batch-1 unfix-dslot) | expect: U1f
+diff --git a/wiiu/sh2_ppc/krppc_branch.c b/wiiu/sh2_ppc/krppc_branch.c
+--- a/wiiu/sh2_ppc/krppc_branch.c
++++ b/wiiu/sh2_ppc/krppc_branch.c
+@@ -45,7 +45,7 @@
+ {
+    const u16 w = b->dslot;
+    const int dk = kind[w];
+-   const int P = J.P, nc = J.ncold, src = J.abus_src, known = J.abus_known;
++   const int P = J.P, nc = J.ncold, src = J.abus_src;
+    int c;
+ 
+    if (b->end != b->idx + b->n + 1 || (krblk_flags[w] & KRBLK_END))
+@@ -57,8 +57,7 @@
+    c = emit_native(dk, w, 0);   /* a dry run */
+    J.P = P;
+    J.ncold = nc;
+-   J.abus_src = src;
+-   J.abus_known = known;   /* the fetch before the slot still tests the bus flag */
++   J.abus_src = src;   /* PLANTED: J.abus_known stays as the dry run left it */
+    memcpy(mirror, mir, sizeof(mir));
+    return c ? dk : -1;
+ }

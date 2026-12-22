@@ -1,0 +1,11 @@
+# krppc-mutation: a delay slot compiled into its branch is not compared with memory at run time (its own table entry may never have been decoded, so no notify discards the block) | expect: F5b,U6d
+--- a/wiiu/sh2_ppc/krppc_branch.c
++++ b/wiiu/sh2_ppc/krppc_branch.c
+@@ -201,6 +201,7 @@
+       li32(off, (pc + 2) & 0xFFFFF);
+       v = rget(XV);   /* live into DELAY_RUN */
+       ppc_lhzx(v, low ? RLW : RHW, off);
++      li32(v, b->dslot);   /* PLANTED FAULT */
+       ppc_cmplwi(v, b->dslot);
+       rput2(v, off);
+       r = cold_new(DELAY_RUN, bc_fwd(BO_FALSE, BI_CR0_EQ));

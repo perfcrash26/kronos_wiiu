@@ -1,0 +1,19 @@
+# krppc-mutation: T set right before a block's branch stays in r9, not in SR (batch-2a f3) | expect: H4a,U3c,U3d
+diff --git a/wiiu/sh2_ppc/krppc_sr.h b/wiiu/sh2_ppc/krppc_sr.h
+--- a/wiiu/sh2_ppc/krppc_sr.h
++++ b/wiiu/sh2_ppc/krppc_sr.h
+@@ -56,7 +56,13 @@
+    const int sr = get_x(X9, OFF_SR);
+    ppc_rlwimi(sr, h, 0, 31, 31);
+    rput(h);
+-   put_x(sr, OFF_SR);
++   if (J.b && (J.pcur >> 11) + 2 == J.b->n && (krblk_flags[J.b->insn[J.b->n - 1]] & KRBLK_END))
++   {
++      mirror[sr] = OFF_SR;   /* PLANTED: the branch reads r9, memory keeps the old T */
++      rput(sr);
++   }
++   else
++      put_x(sr, OFF_SR);
+ }
+ 
+ static INLINE void set_t_const(int t)

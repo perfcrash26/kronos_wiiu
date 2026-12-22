@@ -1,0 +1,16 @@
+# krppc-mutation: F5 measurement: a compile classed by its last entry, not its start | expect: F5w
+diff --git a/wiiu/measure/krwhy.c b/wiiu/measure/krwhy.c
+index 5ebaf0702..97fe24e7b 100644
+--- a/wiiu/measure/krwhy.c
++++ b/wiiu/measure/krwhy.c
+@@ -165,8 +165,8 @@ int krwhy_compiled(int cpu, int area, uint32_t idx, uint32_t end, uint32_t pc, u
+ 	if (!span(cpu, area, &idx, &end))
+ 		return -1;
+ 	s = st[cpu][area];
+-	if (sc[cpu][area][idx] > KRW_LIVE)
+-		cls = sc[cpu][area][idx];	/* a compiled block started here before: what removed it */
++	if (sc[cpu][area][end - 1] > KRW_LIVE)
++		cls = sc[cpu][area][end - 1];	/* a compiled block started here before: what removed it */
+ 	else if (sc[cpu][area][idx] == KRW_LIVE)
+ 		cls = KRWC_SPLIT | KRW_MIRROR;	/* one still starts here (not seen: a mirror is discarded first) */
+ 	else if (s[idx] == KRW_LIVE)

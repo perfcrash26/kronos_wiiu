@@ -1,0 +1,15 @@
+# krppc-mutation: the cycle count a load's C call left (the divide unit's stall, row changes) is not read back | expect: F4a
+diff --git a/wiiu/sh2_ppc/krppc_mem.c b/wiiu/sh2_ppc/krppc_mem.c
+index 81a84063f..2f4b3c585 100644
+--- a/wiiu/sh2_ppc/krppc_mem.c
++++ b/wiiu/sh2_ppc/krppc_mem.c
+@@ -178,7 +178,8 @@ void emit_mem_stub(int size, int store, int flag)
+    li32(12, fn_addr(store ? wr_fn[size] : rd_fn[size], store ? wr_sig[size] : rd_sig[size]));
+    ppc_mtctr(12);
+    ppc_bctrl();
+-   LDX(RCYC, OFF_CYC);
++   if (store)
++      LDX(RCYC, OFF_CYC);
+    LDX(RBUD, OFF_TGT);
+    if (!store && size == 1)
+       ppc_extsb(3, 3);

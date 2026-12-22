@@ -1,0 +1,14 @@
+# krppc-mutation: blocks are compiled with the cache emulation on | expect: F4e
+diff --git a/wiiu/sh2_ppc/krppc.c b/wiiu/sh2_ppc/krppc.c
+index a53e22325..e6d7011c2 100644
+--- a/wiiu/sh2_ppc/krppc.c
++++ b/wiiu/sh2_ppc/krppc.c
+@@ -547,7 +547,7 @@ int krppc_compile(SH2_struct *sh, krblk *b)
+    uint32_t *hot = NULL;
+ 
+    (void)sh;
+-   if (yabsys.usecache || !cc_ready())   /* the cache emulation: memory goes through the cache lines */
++   if (!cc_ready())   /* the cache emulation: memory goes through the cache lines */
+       return -1;
+    if (UNLIKELY(krhot_on))   /* block hotness (krhot.h): a counter for blocks of the pool (before mem_sync: the x86
+                                 simulator maps the counters there) */

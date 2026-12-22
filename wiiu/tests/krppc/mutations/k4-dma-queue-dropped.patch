@@ -1,0 +1,14 @@
+# krppc-mutation: discards from another thread are not drained when fewer than two wait | expect: F3d,U6e,F5e | bin: krppc_unit
+diff --git a/wiiu/sh2_ppc/krppc.c b/wiiu/sh2_ppc/krppc.c
+index a53e22325..8aec516ec 100644
+--- a/wiiu/sh2_ppc/krppc.c
++++ b/wiiu/sh2_ppc/krppc.c
+@@ -752,7 +752,7 @@ int krppc_drain(void)
+    YabThreadUnLock(defer_mtx);
+    if (full)
+       return 1;
+-   for (i = 0; i < n; i++)
++   for (i = 1; i < n; i++)
+       if (gen[i] == krblk_flush_gen)   /* else the code cache was emptied since */
+          unlink_into(&pool[idx[i]]);
+    return 0;

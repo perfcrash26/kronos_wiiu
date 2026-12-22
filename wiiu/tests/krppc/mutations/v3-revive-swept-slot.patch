@@ -1,0 +1,12 @@
+# krppc-mutation: F5: a block revived from a slot the sweep listed | expect: F5r
+--- a/wiiu/sh2_ppc/krblk_revive.c
++++ b/wiiu/sh2_ppc/krblk_revive.c
+@@ -56,7 +56,7 @@
+    if (!o || o >= pool_used || *slot || ghost_cc[cpu][GHOST_AT(pc)] != krppc_cc_gen)
+       return NULL;   /* the code area was emptied since (a flush, or a reset of the code area alone) */
+    b = &pool[o];
+-   if (!b->dead || b->swept || !b->code || b->in_head || b->pc != pc || b->cpu != cpu || b->area != area || b->idx != idx)
++   if (!b->dead || !b->code || b->in_head || b->pc != pc || b->cpu != cpu || b->area != area || b->idx != idx)
+       return NULL;
+    for (k = 0; k < b->n; k++)
+    {

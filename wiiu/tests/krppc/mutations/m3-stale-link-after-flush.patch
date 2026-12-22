@@ -1,0 +1,12 @@
+# krppc-mutation: the code area full: code area reset without the block flush (stale code and links) | expect: U7d
+--- a/wiiu/sh2_ppc/krblk.c
++++ b/wiiu/sh2_ppc/krblk.c
+@@ -178,7 +178,7 @@
+    {
+       KRL_TALLY(KRL_C_FLUSH_CC, 1);
+       WHY_FLUSH(KRW_F_CC);
+-      krblk_flush_all();   /* the code cache is full: everything goes */
++      krppc_reset();   /* MUTATION: code area emptied, blocks and links into it kept */
+       return 0;
+    }
+    if (c < 0)

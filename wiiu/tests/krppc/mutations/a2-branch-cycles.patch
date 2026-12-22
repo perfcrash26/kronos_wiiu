@@ -1,0 +1,13 @@
+# krppc-mutation: a branch without a delay slot charges 2 cycles, not 3 (batch-2a f2) | expect: H4a,U3c,U4a
+diff --git a/wiiu/sh2_ppc/krppc_branch.c b/wiiu/sh2_ppc/krppc_branch.c
+--- a/wiiu/sh2_ppc/krppc_branch.c
++++ b/wiiu/sh2_ppc/krppc_branch.c
+@@ -142,7 +142,7 @@
+    memcpy(mir_nt, mirror, sizeof(mir_nt));
+    if (!delay)
+    {
+-      ppc_addi(RCYC, RCYC, 3);
++      ppc_addi(RCYC, RCYC, 2);   /* PLANTED */
+       if (J.poll && tgt == b->pc)
+          emit_poll_closed(b, &J.poll_info);
+       end_link(tgt, 0);

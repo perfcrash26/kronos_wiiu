@@ -1,0 +1,15 @@
+# krppc-mutation: the jump cache is not emptied with the code area | expect: F3d,U7f
+diff --git a/wiiu/sh2_ppc/krppc.c b/wiiu/sh2_ppc/krppc.c
+index c2c8abf5f..5de62965e 100644
+--- a/wiiu/sh2_ppc/krppc.c
++++ b/wiiu/sh2_ppc/krppc.c
+@@ -824,8 +824,7 @@ void krppc_reset(void)
+       krppc_probe_fold();
+ #endif
+       cc_used = STUB_WORDS;
+-      jc_clear_all();
+-      MEAS_MAP_RESET();
++      MEAS_MAP_RESET();   /* PLANTED */
+       YabThreadLock(defer_mtx);
+       defer_n = 0;
+       defer_full = 0;

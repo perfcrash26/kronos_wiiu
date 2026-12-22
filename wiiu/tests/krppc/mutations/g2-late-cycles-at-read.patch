@@ -1,0 +1,15 @@
+# krppc-mutation: a memory call of C sees the cycle count of the block entry, not of the access | expect: F2b | timeout: 60
+diff --git a/wiiu/sh2_ppc/krppc_mem.c b/wiiu/sh2_ppc/krppc_mem.c
+index 4d2fdf20f..cc69d9393 100644
+--- a/wiiu/sh2_ppc/krppc_mem.c
++++ b/wiiu/sh2_ppc/krppc_mem.c
+@@ -183,7 +183,8 @@ void emit_mem_stub(int size, int store, int flag)
+       else if (size == 2)
+          ppc_rlwinm(XB, XB, 0, 16, 31);
+    }
+-   STX(RCYC, OFF_CYC);
++   if (store)   /* PLANTED FAULT: not for a read */
++      STX(RCYC, OFF_CYC);
+    ppc_mr(XV, RCTX);
+    li32(XF, fn_addr(store ? wr_fn[size] : rd_fn[size], store ? wr_sig[size] : rd_sig[size]));
+    ppc_mtctr(XF);

@@ -1,0 +1,13 @@
+# krppc-mutation: swap.b does not give a scratch register back: the same code, only the register checker sees it | expect: U1a
+diff --git a/wiiu/sh2_ppc/krppc_ops.c b/wiiu/sh2_ppc/krppc_ops.c
+--- a/wiiu/sh2_ppc/krppc_ops.c
++++ b/wiiu/sh2_ppc/krppc_ops.c
+@@ -253,7 +253,7 @@
+       ppc_rlwinm(v, a, 0, 0, 15);
+       ppc_rlwimi(v, a, 8, 16, 23);
+       ppc_rlwimi(v, a, 24, 24, 31);
+-      rput(a);
++      /* PLANTED FAULT: rput(a) missing */
+       put_r(v, n);
+       break;
+    case KRK_swapw:

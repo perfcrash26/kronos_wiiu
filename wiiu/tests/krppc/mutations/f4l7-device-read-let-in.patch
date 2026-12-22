@@ -1,0 +1,12 @@
+# krppc-mutation: a device read let into a poll loop | expect: F4Le
+--- a/wiiu/sh2_ppc/krppc_poll.c
++++ b/wiiu/sh2_ppc/krppc_poll.c
+@@ -418,7 +418,7 @@
+    }
+    else
+    {
+-      skip[(*ns)++] = b_fwd();   /* anything else: no closed form */
++      /* PLANTED: anything else taken as Work RAM */
+       rput(a);
+       rput2(f, t);
+    }

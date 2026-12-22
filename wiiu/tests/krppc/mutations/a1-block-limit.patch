@@ -1,0 +1,12 @@
+# krppc-mutation: a block ends one word before the 32-word limit (batch-2a f1) | expect: U3a
+--- a/wiiu/sh2_ppc/krblk_pool.c
++++ b/wiiu/sh2_ppc/krblk_pool.c
+@@ -319,7 +319,7 @@
+    }
+    at = pool_nfree ? pool_free[pool_nfree - 1] : pool_used;
+    b = &pool[at];
+-   while (n < KRBLK_MAX_INSNS && idx + n <= mask)
++   while (n < KRBLK_MAX_INSNS - 1 && idx + n <= mask)   /* PLANTED */
+    {
+       const u16 w = raw_word(area, idx + n);
+       const opcode_func e = code[idx + n];

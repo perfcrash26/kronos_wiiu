@@ -1,0 +1,14 @@
+# krppc-mutation: the F4L turn count skips one turn too many a run | expect: F4La
+diff --git a/wiiu/tests/krppc/krppcu_turns.c b/wiiu/tests/krppc/krppcu_turns.c
+index b343de019..ccddd69b0 100644
+--- a/wiiu/tests/krppc/krppcu_turns.c
++++ b/wiiu/tests/krppc/krppcu_turns.c
+@@ -122,7 +122,7 @@ static void close_run(cpu_st *c, int slice_end, const krt_state *s)
+ 	if ((why == KRT_E_OTHER || why == KRT_E_INT_OTHER) && c->k >= 1)
+ 		l->unsafe++;	/* a closed form taken after the first turn would have run past it */
+ 	if (c->k >= 2 && why != KRT_E_OTHER && why != KRT_E_INT_OTHER && !(l->flags & (KRT_F_STORE | KRT_F_DEVICE)))
+-		skip = c->k - 1;
++		skip = c->k;
+ 	l->skip += skip;
+ 	l->skip_cycles += skip * c->cpt;
+ 	c->have = 0;

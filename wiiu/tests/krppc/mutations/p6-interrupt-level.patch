@@ -1,0 +1,14 @@
+# krppc-mutation: an interrupt masks every level, in the C both cores share (no comparison of the two can see it) | expect: P3c,P3d,P3e,P3f,P3g
+diff --git a/yabause/src/core/sh2/sh2_kronos/src/sh2int.c b/yabause/src/core/sh2/sh2_kronos/src/sh2int.c
+index 7bd68e015..769b54ba0 100644
+--- a/yabause/src/core/sh2/sh2_kronos/src/sh2int.c
++++ b/yabause/src/core/sh2/sh2_kronos/src/sh2int.c
+@@ -110,7 +110,7 @@ void SH2HandleInterrupts(SH2_struct *context)
+     SH2MappedMemoryWriteLong(context, context->regs.R[15], context->regs.SR.all);
+     context->regs.R[15] -= 4;
+     SH2MappedMemoryWriteLong(context, context->regs.R[15], context->regs.PC);
+-    context->regs.SR.part.I = context->intPriority;
++    context->regs.SR.part.I = 0xF;
+ 
+     context->intPriority = 0; //Flag for next IT
+     context->branchDepth = 0;

@@ -1,0 +1,13 @@
+# krppc-mutation: mul.l charges 3 cycles (batch-1 f3) | expect: U1c
+diff --git a/wiiu/sh2_ppc/krppc_ops.c b/wiiu/sh2_ppc/krppc_ops.c
+--- a/wiiu/sh2_ppc/krppc_ops.c
++++ b/wiiu/sh2_ppc/krppc_ops.c
+@@ -606,7 +606,7 @@
+       ppc_mullw(v, v, a);
+       rput(a);
+       put_x(v, OFF_MACL);
+-      c = 2;
++      c = 3;   /* PLANTED FAULT 3 */
+       break;
+    case KRK_muls: case KRK_mulu:
+       v = get_r(XV, n);

@@ -1,0 +1,14 @@
+# krppc-mutation: the simulator's crandc does not complement | expect: F2d
+diff --git a/wiiu/sh2_ppc/krppc_sim.c b/wiiu/sh2_ppc/krppc_sim.c
+index 3a4d4cfed..65e0e0c43 100644
+--- a/wiiu/sh2_ppc/krppc_sim.c
++++ b/wiiu/sh2_ppc/krppc_sim.c
+@@ -367,7 +367,7 @@ u32 krppc_sim_run(u32 pc, u32 r3, u32 r4, u32 r5)
+                {
+                   const u32 x = (CR >> (31 - ra)) & 1, y = (CR >> (31 - rb)) & 1;
+                   const int xo = (insn >> 1) & 0x3FF;
+-                  const u32 z = xo == 33 ? !(x | y) : xo == 129 ? x & !y : xo == 193 ? x ^ y : xo == 225 ? !(x & y) :
++                  const u32 z = xo == 33 ? !(x | y) : xo == 129 ? x & y : xo == 193 ? x ^ y : xo == 225 ? !(x & y) :
+                                 xo == 257 ? x & y : xo == 289 ? !(x ^ y) : xo == 417 ? x | !y : x | y;
+                   CR = (CR & ~(0x80000000u >> rd)) | (z << (31 - rd));
+                   break;

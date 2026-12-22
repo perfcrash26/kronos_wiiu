@@ -1,0 +1,18 @@
+# krppc-mutation: the open-row precondition dropped | expect: F4Lb
+--- a/wiiu/sh2_ppc/krppc_poll.c
++++ b/wiiu/sh2_ppc/krppc_poll.c
+@@ -330,12 +330,12 @@
+    lis_addr(f, snap);
+    ppc_lwz(t, f, 4);
+    ppc_lwz(u, RROW, 0);
+-   ppc_cmplw(t, u);
++   ppc_cmplw(t, t);   /* PLANTED */
+    skip[(*ns)++] = bc_fwd(BO_FALSE, BI_CR0_EQ);
+    ppc_lwz(t, f, 8);
+    ppc_lis(u, HA16(lw));
+    ppc_lwz(u, u, LO16(lw));
+-   ppc_cmplw(t, u);
++   ppc_cmplw(t, t);   /* PLANTED */
+    skip[(*ns)++] = bc_fwd(BO_FALSE, BI_CR0_EQ);
+    ppc_lwz(t, f, 12);
+    ppc_lbz(u, RCTX, OFF_ABUS);

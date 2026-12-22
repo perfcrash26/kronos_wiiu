@@ -1,0 +1,12 @@
+# krppc-mutation: F5: the revive never happens (blocks compiled again as before) | expect: F5r
+--- a/wiiu/sh2_ppc/krblk_pool.c
++++ b/wiiu/sh2_ppc/krblk_pool.c
+@@ -295,7 +295,7 @@
+    if (!pool && blk_alloc() != 0)
+       return NULL;
+    code = krblk_interp.code[cpu][area == KRBLK_AREA_BIOS ? 0 : area == KRBLK_AREA_LWRAM ? 1 : 6];
+-   if (krblk_revive)
++   if (0)
+    {
+       krblk *g = blk_revive(cpu, area, idx, pc, code, mask);
+       if (g)

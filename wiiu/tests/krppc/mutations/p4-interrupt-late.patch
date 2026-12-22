@@ -1,0 +1,44 @@
+# krppc-mutation: an interrupt reaches the core one device access late | expect: P2a,P2b
+--- a/wiiu/tests/krppc/krppcu_play.c
++++ b/wiiu/tests/krppc/krppcu_play.c
+@@ -33,6 +33,7 @@
+ static unsigned diff_size;
+ static int bad;
+ static SH2_struct *running;
++static SH2_struct *late;
+ void (*krppcu_play_value)(int write, uint32_t v);
+ 
+ static void differs(const char *fmt, ...) __attribute__((format(printf, 1, 2)));
+@@ -130,8 +131,7 @@
+ 		case KRPLAY_INT:
+ 			at++;
+ 			ps.ints++;
+-			if (SH2Core->notifyInterrupt)
+-				SH2Core->notifyInterrupt(ctx(c));
++			late = ctx(c);
+ 			break;
+ 		default:
+ 			return;
+@@ -142,6 +142,14 @@
+ static const char *const rec_name[] = { "eof", "slice", "slice_end", "read", "write", "mem", "state", "rows", "int", "hash" };
+ 
+ /* an access of the core: the log's next record */
++static void late_int(void)
++{
++	SH2_struct *sh = late;
++	late = NULL;
++	if (sh && SH2Core->notifyInterrupt)
++		SH2Core->notifyInterrupt(sh);
++}
++
+ static uint32_t play_access(int write, int size, uint32_t addr, uint32_t v)
+ {
+ 	const u32 want = (write ? KRPLAY_WRITE : KRPLAY_READ) | (u32)(running->isslave ? 1 : 0) << 4 | (u32)size << 5;
+@@ -176,6 +184,7 @@
+ 	}
+ 	if (krppcu_play_value)
+ 		krppcu_play_value(write, d);
++	late_int();
+ 	effects();
+ 	return d;
+ }

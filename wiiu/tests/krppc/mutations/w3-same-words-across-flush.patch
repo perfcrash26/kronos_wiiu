@@ -1,0 +1,14 @@
+# krppc-mutation: F5 measurement: same words counted across a flush (the old code is gone) | expect: F5w
+diff --git a/wiiu/measure/krwhy.c b/wiiu/measure/krwhy.c
+index 5ebaf0702..8bf6f10e8 100644
+--- a/wiiu/measure/krwhy.c
++++ b/wiiu/measure/krwhy.c
+@@ -185,7 +185,7 @@ int krwhy_compiled(int cpu, int area, uint32_t idx, uint32_t end, uint32_t pc, u
+ 	t = top_of(cpu, pc);	/* before the window too: the words of the compiles before it */
+ 	if (t && hash) {
+ 		for (k = 0; k < t->nh; k++)
+-			if (t->hash[k] == hash && t->gen[k] == flush_gen) {
++			if (t->hash[k] == hash) {
+ 				same_last |= k == 0;
+ 				same_any = 1;
+ 			}

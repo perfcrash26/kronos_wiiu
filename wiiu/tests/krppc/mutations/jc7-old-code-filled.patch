@@ -1,0 +1,13 @@
+# krppc-mutation: an entry gets its PC but keeps the code of the one before | expect: F3c
+--- a/wiiu/sh2_ppc/krppc.c
++++ b/wiiu/sh2_ppc/krppc.c
+@@ -354,7 +354,8 @@ static void jc_fill(krblk *t)
+ {
+    krppc_jc_ent *e = &krppc_jc[t->cpu][KRPPC_JC_SLOT(t->pc)];
+ 
+-   e->code = (u32)(uintptr_t)t->code;
++   if (!e->code)   /* PLANTED */
++      e->code = (u32)(uintptr_t)t->code;
+    e->pc = t->pc;
+    __sync_synchronize();
+    if (*(volatile u8 *)&t->dead)

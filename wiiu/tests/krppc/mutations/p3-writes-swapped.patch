@@ -1,0 +1,23 @@
+# krppc-mutation: two device stores in the wrong order | expect: P2a,P2b
+--- a/wiiu/tests/krppc/krppcu_play.c
++++ b/wiiu/tests/krppc/krppcu_play.c
+@@ -160,6 +160,19 @@
+ 
+ 	if (bad)
+ 		return 0;
++	{	/* the 50th store waits for the next one, which goes first */
++		static uint32_t held[3];
++		if (write && ps.writes == 50) {
++			held[0] = (uint32_t)size, held[1] = addr, held[2] = v;
++			ps.writes++;
++			return 0;
++		}
++		if (write && ps.writes == 51) {
++			ps.writes++;
++			play_access(1, size, addr, v);
++			return play_access(1, (int)held[0], held[1], held[2]);
++		}
++	}
+ 	write ? ps.writes++ : ps.reads++;
+ 	if (!have(1))
+ 		return 0;

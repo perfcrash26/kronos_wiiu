@@ -1,0 +1,14 @@
+# krppc-mutation: the block lookup takes a block built at another mirror of the PC | expect: F3c,U7c
+diff --git a/wiiu/sh2_ppc/krblk.c b/wiiu/sh2_ppc/krblk.c
+index 6532bc92b..ebca94f6f 100644
+--- a/wiiu/sh2_ppc/krblk.c
++++ b/wiiu/sh2_ppc/krblk.c
+@@ -364,7 +364,7 @@ static INLINE krblk *blk_lookup(SH2_struct *sh, u32 pc)
+    if (LIKELY(pool != NULL) && (o = table[sh->isslave][area][idx]) != 0)
+    {
+       krblk *b = &pool[o];
+-      if (LIKELY(b->pc == pc))
++      if (1)
+          return b;
+       krblk_stats[KRBLK_ST_PC_MISMATCH]++;
+    }

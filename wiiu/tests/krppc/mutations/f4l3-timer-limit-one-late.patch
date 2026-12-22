@@ -1,0 +1,12 @@
+# krppc-mutation: the timer's limit one cycle late | expect: F4Lc
+--- a/wiiu/sh2_ppc/krppc_poll.c
++++ b/wiiu/sh2_ppc/krppc_poll.c
+@@ -291,7 +291,7 @@
+    if (frc < sh->onchip.OCRB && !(sh->onchip.FTCSR & 0x04) && sh->onchip.OCRB < lim)
+       lim = sh->onchip.OCRB;
+    room = ((lim - frc) << s) - sh->frc.leftover;   /* > 0: frc < lim, leftover < 1 << shift */
+-   kf = c ? (room - 1) / c : 0;
++   kf = c ? room / c : 0;   /* PLANTED */
+    if (kf >= kb)
+       return kb;
+    krppc_poll_limited++;

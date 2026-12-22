@@ -1,0 +1,22 @@
+# krppc-mutation: F5: a block revived across a flush (its code gone) | expect: F5r
+--- a/wiiu/sh2_ppc/krblk_pool.c
++++ b/wiiu/sh2_ppc/krblk_pool.c
+@@ -126,7 +126,6 @@
+          b->fn[k] = blk_stop;
+       b->dead = 1;
+    }
+-   krblk_i_revive_forget();   /* the code area is emptied: nothing to revive */
+    pool_used = 1;
+    pool_nfree = 0;
+    krblk_flush_gen++;
+--- a/wiiu/sh2_ppc/krblk_revive.c
++++ b/wiiu/sh2_ppc/krblk_revive.c
+@@ -53,7 +53,7 @@
+    u8 f;
+    int k;
+ 
+-   if (!o || o >= pool_used || *slot || ghost_cc[cpu][GHOST_AT(pc)] != krppc_cc_gen)
++   if (!o || *slot)
+       return NULL;   /* the code area was emptied since (a flush, or a reset of the code area alone) */
+    b = &pool[o];
+    if (!b->dead || b->swept || !b->code || b->in_head || b->pc != pc || b->cpu != cpu || b->area != area || b->idx != idx)

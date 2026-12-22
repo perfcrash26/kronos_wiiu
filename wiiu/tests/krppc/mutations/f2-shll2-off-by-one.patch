@@ -1,0 +1,13 @@
+# krppc-mutation: shll2 shifts by 3 (batch-1 f2) | expect: U1a
+diff --git a/wiiu/sh2_ppc/krppc_ops.c b/wiiu/sh2_ppc/krppc_ops.c
+--- a/wiiu/sh2_ppc/krppc_ops.c
++++ b/wiiu/sh2_ppc/krppc_ops.c
+@@ -271,7 +271,7 @@
+       put_r(v, n);
+       break;
+    case KRK_shll2: case KRK_shll8: case KRK_shll16:
+-      t = k == KRK_shll2 ? 2 : k == KRK_shll8 ? 8 : 16;
++      t = k == KRK_shll2 ? 3 : k == KRK_shll8 ? 8 : 16;   /* PLANTED FAULT 2 */
+       v = get_r(XV, n);
+       ppc_slwi(v, v, t);
+       put_r(v, n);

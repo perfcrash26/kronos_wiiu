@@ -1,0 +1,14 @@
+# krppc-mutation: a jump looks in the other CPU's table | expect: F3g
+diff --git a/wiiu/sh2_ppc/krppc.c b/wiiu/sh2_ppc/krppc.c
+index c2c8abf5f..a70f47437 100644
+--- a/wiiu/sh2_ppc/krppc.c
++++ b/wiiu/sh2_ppc/krppc.c
+@@ -216,7 +216,7 @@ cold_rec *cold_new(int type, int site)
+    without it), then the code the jump cache has for the target; a miss goes back to C with KRPPC_REC_JUMP */
+ static void emit_jump_stub(int cpu, int dni)
+ {
+-   const u32 tab = A(krppc_jc[cpu]);   /* 8-byte aligned: tab + 4 has the high half of tab */
++   const u32 tab = A(krppc_jc[!cpu]);   /* PLANTED */   /* 8-byte aligned: tab + 4 has the high half of tab */
+    int miss;
+ 
+    stub_jump[cpu][dni] = J.P;

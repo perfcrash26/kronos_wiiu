@@ -1,0 +1,14 @@
+# krppc-mutation: a discarded block keeps its jump-cache entry | expect: F3d,F3c
+diff --git a/wiiu/sh2_ppc/krppc.c b/wiiu/sh2_ppc/krppc.c
+index c2c8abf5f..3e08d8003 100644
+--- a/wiiu/sh2_ppc/krppc.c
++++ b/wiiu/sh2_ppc/krppc.c
+@@ -755,7 +755,7 @@ void krppc_discarded(krblk *b)
+    if (cc_state != 1)
+       return;
+    __sync_synchronize();   /* b->dead first (jc_fill) */
+-   if (e->pc == b->pc)
++   if (0 && e->pc == b->pc)   /* PLANTED */
+    {
+       jc_clear(e);
+       krppc_stats[KRPPC_ST_JC_CLEARS]++;

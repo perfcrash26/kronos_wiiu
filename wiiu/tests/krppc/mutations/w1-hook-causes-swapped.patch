@@ -1,0 +1,12 @@
+# krppc-mutation: F5 measurement: interrupt return placed and taken away counted as each other | expect: F5w
+--- a/wiiu/sh2_ppc/krblk_pool.c
++++ b/wiiu/sh2_ppc/krblk_pool.c
+@@ -215,7 +215,7 @@
+    if (UNLIKELY(krwhy_on))
+    {
+       const opcode_func e = krblk_interp.code[cpu][id][idx];
+-      why_cause = why_in_notify ? why_w.src : e == krblk_interp.out_of_int ? KRW_H_RETSET : e == krblk_interp.decode ? KRW_H_RETCLR : KRW_H_INT;
++      why_cause = why_in_notify ? why_w.src : e == krblk_interp.out_of_int ? KRW_H_RETCLR : e == krblk_interp.decode ? KRW_H_RETSET : KRW_H_INT;
+    }
+ #endif
+    t = table[cpu][area];

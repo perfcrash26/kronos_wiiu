@@ -1,0 +1,11 @@
+# krppc-mutation: F5: a revived block not counted in its pages (a hook no longer discards it) | expect: F5r
+--- a/wiiu/sh2_ppc/krblk_revive.c
++++ b/wiiu/sh2_ppc/krblk_revive.c
+@@ -83,7 +83,6 @@
+    for (k = 0; k < b->n; k++)
+       b->fn[k] = code[idx + k];
+    *slot = o;
+-   blk_pages(b, 1);
+    b->dead = 0;
+    krblk_revived[cpu]++;
+ #if KR_MEASURE

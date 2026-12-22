@@ -1,0 +1,13 @@
+# krppc-mutation: mov.w R0,@(disp,Rn) loses its store (batch-1 f4) | expect: U1b
+diff --git a/wiiu/sh2_ppc/krppc_ops.c b/wiiu/sh2_ppc/krppc_ops.c
+--- a/wiiu/sh2_ppc/krppc_ops.c
++++ b/wiiu/sh2_ppc/krppc_ops.c
+@@ -749,7 +749,7 @@
+       a = get_r(XA, m);
+       ppc_addi(a, a, d4 * 2);
+       get_r(XB, 0);
+-      emit_store(2);
++      rput2(XA, XB);   /* PLANTED FAULT 4: the store is lost */
+       break;
+    case KRK_movls4:   /* mov.l Rm,@(disp,Rn) */
+       a = get_r(XA, n);

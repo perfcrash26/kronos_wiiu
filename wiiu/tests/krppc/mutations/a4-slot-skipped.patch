@@ -1,0 +1,12 @@
+# krppc-mutation: a conditional branch's delay slot not compiled, 1 cycle charged (batch-2a f4) | expect: H4a,U3b,U4a
+--- a/wiiu/sh2_ppc/krppc_branch.c
++++ b/wiiu/sh2_ppc/krppc_branch.c
+@@ -220,7 +220,7 @@
+    cold_rec *r;
+ 
+    J.pc_mem = dyn;
+-   c = emit_native(dk, b->dslot, tgt - 2);
++   c = s->cond ? 1 : emit_native(dk, b->dslot, tgt - 2);   /* PLANTED */
+    J.pc_mem = 0;
+    TAG(BODY);
+    ppc_addi(RCYC, RCYC, c);

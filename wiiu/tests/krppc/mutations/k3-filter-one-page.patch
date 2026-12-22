@@ -1,0 +1,12 @@
+# krppc-mutation: the write-notify filter looks at the first page of the range only | expect: F5d
+--- a/wiiu/sh2_ppc/krblk_notify.c
++++ b/wiiu/sh2_ppc/krblk_notify.c
+@@ -67,7 +67,7 @@
+          if (tag & KRBLK_PG_CODE)
+             return 1;
+          /* (a watched-page hook would go here, on the KRBLK_PG_WATCH_* bits of tag) */
+-         a += ((pend - a + 1) >> 1) << 1;   /* the first visited halfword on the next page */
++         a = end;
+       }
+       else
+       {

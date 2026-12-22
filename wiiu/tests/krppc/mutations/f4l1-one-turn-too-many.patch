@@ -1,0 +1,11 @@
+# krppc-mutation: closed form adds k + 1 turns | expect: F4Lb,F4Lc,F4Ld,F4Lf
+--- a/wiiu/sh2_ppc/krppc_poll.c
++++ b/wiiu/sh2_ppc/krppc_poll.c
+@@ -483,6 +483,7 @@
+    ppc_divwu(k, k, c);
+    if (join >= 0)
+       patch(join, J.P);
++   ppc_addi(k, k, 1);   /* PLANTED */
+    // both: C again (a call lost it), then k turns at once
+    lis_addr(f, snap);
+    ppc_lwz(t, f, 0);

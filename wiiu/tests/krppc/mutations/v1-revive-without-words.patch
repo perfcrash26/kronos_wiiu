@@ -1,0 +1,12 @@
+# krppc-mutation: F5: a block revived without comparing its words with the old ones (only that the entries are handlers) | expect: F5r
+--- a/wiiu/sh2_ppc/krblk_revive.c
++++ b/wiiu/sh2_ppc/krblk_revive.c
+@@ -61,7 +61,7 @@
+    for (k = 0; k < b->n; k++)
+    {
+       const u16 w = raw_word(area, idx + k);
+-      if (w != b->insn[k] || code[idx + k] != opcodeTable[w])
++      if (code[idx + k] != opcodeTable[w])
+       {
+          krblk_revive_miss++;
+          return NULL;

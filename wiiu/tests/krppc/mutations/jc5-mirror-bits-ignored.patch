@@ -1,0 +1,16 @@
+# krppc-mutation: a target matches its mirror's entry | expect: F3g,F3c
+diff --git a/wiiu/sh2_ppc/krppc.c b/wiiu/sh2_ppc/krppc.c
+index c2c8abf5f..374f159a6 100644
+--- a/wiiu/sh2_ppc/krppc.c
++++ b/wiiu/sh2_ppc/krppc.c
+@@ -231,7 +231,9 @@ static void emit_jump_stub(int cpu, int dni)
+    ppc_lis(XF, HA16(tab));
+    ppc_add(XF, XF, X0);
+    ppc_lwz(X0, XF, LO16(tab));
+-   ppc_cmplw(X0, XA);
++   ppc_xor(X0, X0, XA);   /* PLANTED */
++   ppc_rlwinm(X0, X0, 0, 12, 31);
++   ppc_cmplwi(X0, 0);
+    miss = bc_fwd(BO_FALSE, BI_CR0_EQ);
+    ppc_lwz(X0, XF, LO16(tab) + 4);
+    ppc_mtctr(X0);
