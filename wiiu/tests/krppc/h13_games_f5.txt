@@ -1,0 +1,5 @@
+# H13 codegen golden of the game states with f4l=0 f5=1 (KRCG_KEYS="f4l=0 f5=1" KRCG_GOLD=<this file>, 660 frames; F5 without F4L): as h13_games.txt;
+# the generator is the same, the images differ by placement (fewer compiles: other pool slots, code-area offsets)
+nights words=f8cf77d33d8cd7c78e5c8a2538adc469 dump=f785cfa4d20c5714a5d9417372d18f70 images 24623 words 3668065 ahash=59185b96 frames=660
+sonicr words=35593b0848a6282605e1ed5d2c23d7fa dump=ea360559b8d6dad229f2a87fb036fbc8 images 56719 words 12231296 ahash=a60f7f2a frames=660
+msh words=d286ff59b1abf46898bc06d3ba690389 dump=df44b94d4165e8ef1db5fadd2cdfe5f2 images 64659 words 12097718 ahash=d1dc48eb frames=660

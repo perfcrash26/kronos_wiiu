@@ -1,0 +1,5 @@
+# H13 codegen golden of the game states with f4l=1 f5=1 (KRCG_KEYS="f4l=1 f5=1" KRCG_GOLD=<this file>, 660 frames; the default keys): as
+# h13_games.txt with F5 revives (fewer compiles: other pool slots, code-area offsets); recorded twice, the same
+nights words=b5bb1c7751e25493eb0adb845d0a9497 dump=6107fd120512749a267a4db1c59dac0f images 24637 words 3669681 ahash=59185b96 frames=660
+sonicr words=8a668696c7a14a388219f80d18227c2e dump=279b9c93119678b34d301c371f50c776 images 56716 words 12233328 ahash=a60f7f2a frames=660
+msh words=d286ff59b1abf46898bc06d3ba690389 dump=df44b94d4165e8ef1db5fadd2cdfe5f2 images 64659 words 12097718 ahash=d1dc48eb frames=660

@@ -1,0 +1,5 @@
+# H13 codegen golden of the game states (wiiu/tools/krppc-codegen-golden.sh, 660 frames): game, md5 of the
+# words file (images without counts), md5 of the whole jitdump (simulator counts), images, words, audio hash
+nights words=8873b47ed6e393db358cbe1379eb3de8 dump=e62e400a5372613b1ca2758a80f74f49 images 101449 words 17024385 ahash=59185b96 frames=660
+sonicr words=0e15560948e82c7925c22d27b3e1271e dump=41807337a0d9810f4e33fee0a6eed948 images 102674 words 23804547 ahash=a60f7f2a frames=660
+msh words=f864c033d446b74cbf4d774f5c74f497 dump=007f2f8d2c0e01f88cefb0723f172591 images 118139 words 21746045 ahash=d1dc48eb frames=660

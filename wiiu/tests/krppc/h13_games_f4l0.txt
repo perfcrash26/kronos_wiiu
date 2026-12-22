@@ -1,0 +1,5 @@
+# H13 codegen golden of the game states with f4l=0 (KRCG_KEYS=f4l=0 KRCG_GOLD=this file; neither F4L nor F5) (wiiu/tools/krppc-codegen-golden.sh, 660 frames): game, md5 of the
+# words file (images without counts), md5 of the whole jitdump (simulator counts), images, words, audio hash
+nights words=8d8530d91483bf7be599ade2fd92807e dump=80ec32d4709a10e4b343af6b9027d721 images 99464 words 16683609 ahash=59185b96 frames=660
+sonicr words=e1eb50a17614b1e11b2bd428af421142 dump=e534bfdf8049e0d7675fbb8ca5168a7a images 98924 words 22883988 ahash=a60f7f2a frames=660
+msh words=f864c033d446b74cbf4d774f5c74f497 dump=007f2f8d2c0e01f88cefb0723f172591 images 118139 words 21746045 ahash=d1dc48eb frames=660
