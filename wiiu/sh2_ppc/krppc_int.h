@@ -76,6 +76,7 @@ typedef struct
    int abus_known;   /* the bus flag is set: an access of this block was made and no C ran since */
    int abus_src;     /* the MEM_COLD record of the access that made abus_known (-1: none, or a test made it) */
    krblk *b;   /* the block being compiled */
+   int copy;   /* krppc_compile_copy: every way out returns to the caller (no jump cache) */
    int nlink;
    int link_site[2];
    u32 link_pc[2];
@@ -144,6 +145,7 @@ void krppc_vars_init(void);
 #define vars_init krppc_vars_init
 extern u32 lastHWRamBankCol, lastLWRamBankCol;   /* memory.c: the open row of each RAM */
 extern u32 krppc_stub_run, krppc_stub_exit, krppc_stub_exit_ret, krppc_stub_exit_pc, krppc_stub_call;   /* word indices */
+extern u32 krppc_stub_jump[2][2];  /* [cpu][the slot set doNotInterrupt]: a jump to the PC in XA (jump cache) */
 extern u32 krppc_stub_mem[2][5];   /* [store][size]: the out-of-line part of a memory access */
 extern u32 krppc_stub_mem_nf[2][5];   /* the same without the bus-flag stop (no later access counts on the flag) */
 #define stub_run      krppc_stub_run
@@ -151,6 +153,7 @@ extern u32 krppc_stub_mem_nf[2][5];   /* the same without the bus-flag stop (no 
 #define stub_exit_ret krppc_stub_exit_ret
 #define stub_exit_pc  krppc_stub_exit_pc
 #define stub_call     krppc_stub_call
+#define stub_jump     krppc_stub_jump
 #define stub_mem      krppc_stub_mem
 #define stub_mem_nf   krppc_stub_mem_nf
 

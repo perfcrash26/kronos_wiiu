@@ -22,6 +22,8 @@ int krppc_active;
 #endif
 int krppc_native_mac = KRPPC_MAC;
 int krppc_bus_fix = 1, krppc_count_loops = 1;   /* see krppc.h */
+krppc_jc_ent krppc_jc[2][KRPPC_JC_N] __attribute__((aligned(32)));
+int krppc_jump_cache = 1;
 u8 krppc_stop;  /* set when a compiled block is discarded; the memory stubs test and clear it after C */
 u64 krppc_stats[16];
 u8 kind[0x10000];
@@ -154,6 +156,7 @@ u32 vars[4];
 void vars_init(void) { }
 #endif
 u32 stub_run, stub_exit, stub_exit_ret, stub_exit_pc, stub_call;   /* word indices */
+u32 stub_jump[2][2];
 u32 stub_mem[2][5];   /* [store][size]: the out-of-line part of a memory access */
 u32 stub_mem_nf[2][5];   /* the same without the bus-flag stop (no later access counts on the flag) */
 
@@ -208,6 +211,41 @@ cold_rec *cold_new(int type, int site)
 
 //////////////////////////////////////////////////////////////////////////////
 // Stubs
+
+/* jump(target PC = r4) of CPU cpu: the loop test (not with dni: the slot set doNotInterrupt, the interpreter's loop passes
+   without it), then the code the jump cache has for the target; a miss goes back to C with KRPPC_REC_JUMP */
+static void emit_jump_stub(int cpu, int dni)
+{
+   const u32 tab = A(krppc_jc[cpu]);   /* 8-byte aligned: tab + 4 has the high half of tab */
+   int miss;
+
+   stub_jump[cpu][dni] = J.P;
+   if (!dni)
+   {
+      TAG(TEST);
+      ppc_cmplw(RCYC, RBUD);
+      patch(bc_fwd(BO_FALSE, BI_CR0_LT), stub_exit_pc);
+   }
+   TAG(STUB);
+   ppc_rlwinm(X0, XA, 2, 17, 28);   /* KRPPC_JC_SLOT(pc) * 8 */
+   ppc_lis(XF, HA16(tab));
+   ppc_add(XF, XF, X0);
+   ppc_lwz(X0, XF, LO16(tab));
+   ppc_cmplw(X0, XA);
+   miss = bc_fwd(BO_FALSE, BI_CR0_EQ);
+   ppc_lwz(X0, XF, LO16(tab) + 4);
+   ppc_mtctr(X0);
+   ppc_bctr();
+   patch(miss, J.P);
+   if (dni)
+   {
+      ppc_li(X0, 1);
+      ppc_stb(X0, RCTX, OFF_DNI);
+   }
+   STX(XA, OFF_PC);
+   ppc_li(XV, -1);   /* KRPPC_REC_JUMP */
+   patch(b_fwd(), stub_exit_ret);
+}
 
 static void emit_stubs(void)
 {
@@ -275,6 +313,8 @@ static void emit_stubs(void)
             emit_mem_stub(sz, st, 0);
          }
    }
+   for (r = 0; r < 4; r++)
+      emit_jump_stub(r >> 1, r & 1);
    if (J.P > STUB_WORDS)
       abort();
    cc_commit(0, J.buf, J.P);
@@ -294,6 +334,34 @@ static u32 defer_idx[DEFER_N], defer_gen[DEFER_N], defer_n;
 static int defer_full;
 volatile int krppc_pending;
 
+static void jc_clear(krppc_jc_ent *e)
+{
+   const int cpu = e >= krppc_jc[1];
+   e->pc = ((u32)(e - krppc_jc[cpu]) ^ 1) << 1;   /* a PC of the slot beside it */
+}
+
+static void jc_clear_all(void)
+{
+   u32 i;
+   for (i = 0; i < 2 * KRPPC_JC_N; i++)
+      jc_clear(&krppc_jc[0][0] + i);
+}
+
+/* The entry of t's PC leads to t. Only the emulation thread gives an entry a PC, outside generated code; another thread
+   may discard t meanwhile (krppc_discarded): it sets dead, then looks at the entry, as here the other way round, so one
+   of the two clears it. */
+static void jc_fill(krblk *t)
+{
+   krppc_jc_ent *e = &krppc_jc[t->cpu][KRPPC_JC_SLOT(t->pc)];
+
+   e->code = (u32)(uintptr_t)t->code;
+   e->pc = t->pc;
+   __sync_synchronize();
+   if (*(volatile u8 *)&t->dead)
+      jc_clear(e);
+   krppc_stats[KRPPC_ST_JC_FILLS]++;
+}
+
 int cc_ready(void)
 {
    if (cc_state == 0)
@@ -303,6 +371,7 @@ int cc_ready(void)
       if (cc_state == 1)
       {
          emit_stubs();
+         jc_clear_all();
          cc_used = STUB_WORDS;
       }
    }
@@ -595,7 +664,10 @@ int krppc_compile(SH2_struct *sh, krblk *b)
 int krppc_compile_copy(SH2_struct *sh, krblk *b, u32 *words)
 {
    const u32 at = cc_used;
-   const int r = krppc_compile(sh, b);
+   int r;
+   J.copy = 1;
+   r = krppc_compile(sh, b);
+   J.copy = 0;
    *words = r == 1 ? cc_used - at : 0;
    return r;
 }
@@ -631,6 +703,11 @@ void krppc_link(u32 rec, krblk *t)
 
    if (!KRPPC_LINK || !rec || cc_state != 1 || !t->code || t->dead)
       return;
+   if (rec == KRPPC_REC_JUMP)
+   {
+      jc_fill(t);
+      return;
+   }
    idx = (rec - 1) >> 1;
    if (idx >= bytes / sizeof(krblk))
       return;
@@ -697,8 +774,16 @@ int krppc_reclaim(krblk *b)
 
 void krppc_discarded(krblk *b)
 {
+   krppc_jc_ent *e = &krppc_jc[b->cpu][KRPPC_JC_SLOT(b->pc)];
+
    if (cc_state != 1)
       return;
+   __sync_synchronize();   /* b->dead first (jc_fill) */
+   if (e->pc == b->pc)
+   {
+      jc_clear(e);
+      krppc_stats[KRPPC_ST_JC_CLEARS]++;
+   }
    krppc_stop = 1;
    if (!other_thread())
    {
@@ -763,6 +848,7 @@ void krppc_reset(void)
       krppc_probe_fold();
 #endif
       cc_used = STUB_WORDS;
+      jc_clear_all();
       MEAS_MAP_RESET();
       YabThreadLock(defer_mtx);
       defer_n = 0;

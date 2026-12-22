@@ -238,7 +238,7 @@ static int branch_dslot_run(const krblk *b, int dk, const branch_shape *s)
 }
 
 /* a jump through a register after its delay slot: regs.PC (target - 2 unless C changed it) steps over the slot, as
-   its handler does, then the exit */
+   its handler does, then the jump cache's stub or the exit */
 static void branch_dyn_exit(const krblk *b, int nodni)
 {
    int a;
@@ -246,11 +246,20 @@ static void branch_dyn_exit(const krblk *b, int nodni)
    TAG(STUB);
    a = get_x(XA, OFF_PC);
    ppc_addi(a, a, 2);
-   put_x(a, OFF_PC);
-   if (nodni)
-      store_dni();
-   MEAS_EXIT(KRX_DYN);
-   jmp_abs(cc_base + stub_exit * 4, 0);
+   if (krppc_jump_cache && !J.copy)
+   {
+      MEAS_EXIT(KRX_DYN);
+      jmp_abs(cc_base + stub_jump[b->cpu][nodni != 0] * 4, 0);
+      rput(a);   /* handed to the stub */
+   }
+   else
+   {
+      put_x(a, OFF_PC);
+      if (nodni)
+         store_dni();
+      MEAS_EXIT(KRX_DYN);
+      jmp_abs(cc_base + stub_exit * 4, 0);
+   }
 }
 
 /* the last instruction of b is a branch: 1 when it was compiled, 0 when its handler must run */

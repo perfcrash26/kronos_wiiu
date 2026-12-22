@@ -52,6 +52,18 @@ extern int krppc_native_mac;   /* mac.l / mac.w as PowerPC code (default 1) */
    access of the block counts on the flag (else the run goes on: Sonic R's slave FTCSR poll left generated code on
    every iteration); krppc_count_loops: dt Rn; bf self loops run their whole iterations at once (closed form) */
 extern int krppc_bus_fix, krppc_count_loops;
+/* The jump cache (default 1; bench jitjc=0, read when a block is compiled and when an entry is filled): jmp, jsr, braf,
+   bsrf and rts look their target up in generated code, in a table per CPU of the blocks such jumps led to: entry
+   KRPPC_JC_SLOT(target) = the target's PC with its mirror bits and the address of its block's code. A jump that misses
+   returns KRPPC_REC_JUMP and krppc_link fills the entry with the block that runs next. An entry is cleared when its
+   block is discarded (any thread), all of them when the code area is emptied. A cleared entry holds a PC of another slot:
+   no target matches it. */
+#define KRPPC_JC_N 4096u
+#define KRPPC_JC_SLOT(pc) (((pc) >> 1) & (KRPPC_JC_N - 1))
+typedef struct { u32 pc, code; } krppc_jc_ent;
+extern krppc_jc_ent krppc_jc[2][KRPPC_JC_N];
+extern int krppc_jump_cache;
+#define KRPPC_REC_JUMP 0xFFFFFFFFu
 /* the mac.l / mac.w code against their handlers (bench jitselftest=1): 0 and "ok ..." in msg when they agree */
 int krppc_selftest(char *msg, unsigned size);
 /* compile b; 1 done, 0 the code cache is full, -1 the block is not compiled (runs by its handlers) */
@@ -61,8 +73,9 @@ int krppc_compile(SH2_struct *sh, krblk *b);
    (the link record it returns is void). It gets no hotness counter. */
 int krppc_compile_copy(SH2_struct *sh, krblk *b, u32 *words);
 /* run the compiled block at b (cycles < target or doNotInterrupt has been tested and doNotInterrupt cleared).
-   Returns 0, or the link record of the direct jump the code left by: the caller passes it to krppc_link
-   with the block it runs next, if that is the next thing it does (same flush generation). */
+   Returns 0, or the link record of the direct jump the code left by, or KRPPC_REC_JUMP (a jump through a register that
+   missed the jump cache): the caller passes it to krppc_link with the block it runs next, if that is the next thing it
+   does (same flush generation). */
 u32 krppc_run(SH2_struct *sh, krblk *b);
 void krppc_link(u32 rec, krblk *target);
 /* krppc_discarded called from another thread (the SCU DMA of the SCSP thread) only queues the block: the
@@ -73,7 +86,7 @@ int krppc_drain(void);
 
 extern u64 krppc_stats[16];
 enum { KRPPC_ST_COMPILED, KRPPC_ST_INSNS, KRPPC_ST_NATIVE, KRPPC_ST_WORDS, KRPPC_ST_FLUSHES, KRPPC_ST_ENTERS,
-       KRPPC_ST_FALLBACK, KRPPC_ST_LINKS, KRPPC_ST_UNLINKS, KRPPC_ST_DEFERRED };
+       KRPPC_ST_FALLBACK, KRPPC_ST_LINKS, KRPPC_ST_UNLINKS, KRPPC_ST_DEFERRED, KRPPC_ST_JC_FILLS, KRPPC_ST_JC_CLEARS };
 
 typedef struct
 {
@@ -139,6 +152,7 @@ static INLINE int krppc_compile_copy(SH2_struct *sh, krblk *b, u32 *words) { (vo
 static INLINE u32 krppc_run(SH2_struct *sh, krblk *b) { (void)sh; (void)b; return 0; }
 static INLINE void krppc_link(u32 rec, krblk *target) { (void)rec; (void)target; }
 #define krppc_pending 0
+#define KRPPC_REC_JUMP 0xFFFFFFFFu
 static INLINE int krppc_drain(void) { return 0; }
 #endif
 

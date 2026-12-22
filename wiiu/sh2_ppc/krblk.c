@@ -209,11 +209,11 @@ static INLINE u32 exec_generated(SH2_struct *sh, krblk *b, u32 pc, u32 pend, u32
    else
       pend = krppc_run(sh, b);   /* back with the loop test still to make */
    if (UNLIKELY(krprof_on))   /* profiler: the exit's site and cause */
-      krprof_exit_note(sh->isslave, pend, !(sh->cycles < sh->target_cycles || sh->doNotInterrupt));
+      krprof_exit_note(sh->isslave, pend == KRPPC_REC_JUMP ? 0 : pend, !(sh->cycles < sh->target_cycles || sh->doNotInterrupt));
    if (krl_on)   /* how generated code came back to the dispatcher */
    {
       KRL_TALLY(KRL_C_GEN_RUNS, 1);
-      if (pend)
+      if (pend && pend != KRPPC_REC_JUMP)
          KRL_TALLY(KRL_C_EXIT_UNLINKED, 1);
       else if (!(sh->cycles < sh->target_cycles || sh->doNotInterrupt))
          KRL_TALLY(KRL_C_EXIT_SLICE, 1);
