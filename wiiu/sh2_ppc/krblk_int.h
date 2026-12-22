@@ -2,6 +2,7 @@
       krblk.c         the core: lookup, the dispatcher (krblk_exec), the SH2Interface, init
       krblk_pool.c    the block pool and the per-CPU tables: building, discarding and flushing blocks, page counts and
                       code-page tags, the interpreter's table hooks (krblk_touch, krblk_decoded)
+      krblk_revive.c  F5: a discarded compiled block taken back
       krblk_notify.c  SH2WriteNotify and its filter
     The short names below are macros for prefixed globals (as krppc_int.h does): include this header last.
 
@@ -59,6 +60,13 @@ extern krwhy_write krblk_i_why_w;
 #define WHY_CAUSE(c) ((void)0)
 #define WHY_FLUSH(c) ((void)0)
 #endif
+
+/* krblk_revive.c (F5, krblk_revive): a compiled block is discarded (remember it); the code area is emptied (forget
+   them all); the block discarded at pc taken back when a build there would make the very same block, else NULL */
+void krblk_i_revive_note(const krblk *b);
+void krblk_i_revive_forget(void);
+krblk *krblk_i_revive(int cpu, int area, u32 idx, u32 pc, const opcode_func *code, u32 mask);
+#define blk_revive krblk_i_revive
 
 /* krblk_notify.c: the core's WriteNotify */
 void krblk_i_write_notify(SH2_struct *context, u32 start, u32 length);

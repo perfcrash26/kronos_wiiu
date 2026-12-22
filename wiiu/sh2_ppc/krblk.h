@@ -76,7 +76,7 @@ typedef struct krblk
    u16 insn[KRBLK_MAX_INSNS];
    u8 loopcls;    /* krloop_class of the block, 0 not known yet */
    u8 watch;      /* kr_sched 2: 1 once its Work RAM poll pages were marked watched (busy-wait loops), or not one */
-   u8 watch_pad;
+   u8 swept;      /* its slot was listed by the pool sweep (krppc_reclaim took its links back): never revived */
 } krblk;
 
 extern SH2Interface_struct SH2KronosBlock, SH2KronosBlockTest, SH2KronosPPC, SH2KronosPPCTest;
@@ -117,6 +117,11 @@ void krblk_discard(krblk *b);
 krblk *krblk_at(SH2_struct *sh, u32 pc);
 /* every block goes (and the code area is emptied): state loads, a full pool or code area, measurement replays */
 void krblk_flush_all(void);
+/* F5, bench f5=0|1 (default 1): a discarded compiled block is taken back as it was (no compile) when a lookup finds it
+   again with the same words and nothing else changed (krblk.c blk_revive). krblk_revived counts them, krblk_revive_miss the
+   lookups that found its old block but other words. */
+extern int krblk_revive;
+extern u32 krblk_revived[2], krblk_revive_miss;	/* revived: per CPU */
 /* for the tests: pool slots in use (index 0 never) */
 u32 krblk_pool_used(void);
 

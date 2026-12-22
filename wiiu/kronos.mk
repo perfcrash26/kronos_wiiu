@@ -69,7 +69,7 @@ endif
 SH2PPC_DIR := $(WIIU_DIR)/sh2_ppc
 FLAGS += -DKRONOS_SH2BLK
 INCLUDE_DIRS += $(SH2PPC_DIR)
-SOURCES_C += $(SH2PPC_DIR)/krblk.c $(SH2PPC_DIR)/krblk_pool.c $(SH2PPC_DIR)/krblk_notify.c
+SOURCES_C += $(SH2PPC_DIR)/krblk.c $(SH2PPC_DIR)/krblk_pool.c $(SH2PPC_DIR)/krblk_revive.c $(SH2PPC_DIR)/krblk_notify.c
 SOURCES_C += $(SH2PPC_DIR)/krloop.c $(SH2PPC_DIR)/krhot.c
 # the PowerPC recompiler on the block cache (ids 12 and 13); on x86 its code runs in krppc_sim.c
 FLAGS += -DKRONOS_SH2PPC

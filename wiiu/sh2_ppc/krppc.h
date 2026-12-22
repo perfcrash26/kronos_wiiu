@@ -42,6 +42,8 @@
 extern int krppc_active;      /* compile blocks (core 12, and 13 with the stop test) */
 void krppc_init(void);
 void krppc_reset(void);
+/* counts code-area resets (krppc_reset): code of a block from before is gone (F5: never revived) */
+extern u32 krppc_cc_gen;
 void krppc_discarded(krblk *b);
 /* before the slot of the discarded block b is reused: 0 while b is still a link target, else b leaves the link
    lists (1) */
@@ -152,6 +154,7 @@ void krppc_sim_fn_truncate(int n);   /* forget the functions registered after th
 #define krppc_active 0
 static INLINE void krppc_init(void) { }
 static INLINE void krppc_reset(void) { }
+#define krppc_cc_gen 0u
 static INLINE void krppc_discarded(krblk *b) { (void)b; }
 static INLINE int krppc_reclaim(krblk *b) { (void)b; return 1; }
 static INLINE int krppc_compile(SH2_struct *sh, krblk *b) { (void)sh; (void)b; return -1; }

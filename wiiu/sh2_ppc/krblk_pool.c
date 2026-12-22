@@ -89,6 +89,8 @@ void blk_discard(krblk *b)
    if (UNLIKELY(krwhy_on) && b->code)
       krwhy_discarded(b->cpu, b->area, b->idx, b->end, b->pc, why_cause, why_in_notify ? &why_w : NULL);
 #endif
+   if (krblk_revive && b->code)
+      krblk_i_revive_note(b);
    for (i = 0; i < b->n; i++)
       b->fn[i] = blk_stop;
    slot = &table[b->cpu][b->area][b->idx];
@@ -124,6 +126,7 @@ void krblk_flush_all(void)
          b->fn[k] = blk_stop;
       b->dead = 1;
    }
+   krblk_i_revive_forget();   /* the code area is emptied: nothing to revive */
    pool_used = 1;
    pool_nfree = 0;
    krblk_flush_gen++;
@@ -248,7 +251,10 @@ static void blk_sweep(void)
    pool_nfree = 0;
    for (i = pool_used - 1; i >= 1; i--)
       if (pool[i].dead && krppc_reclaim(&pool[i]))
+      {
+         pool[i].swept = 1;   /* its links are gone from the lists, its jumps left as they were: never revived */
          pool_free[pool_nfree++] = i;
+      }
 }
 
 /* krblk_pool_evict: discard the live blocks of the next window of the pool, as a write into them would */
@@ -289,6 +295,12 @@ krblk *blk_build(SH2_struct *sh, int area, u32 idx, u32 pc)
    if (!pool && blk_alloc() != 0)
       return NULL;
    code = krblk_interp.code[cpu][area == KRBLK_AREA_BIOS ? 0 : area == KRBLK_AREA_LWRAM ? 1 : 6];
+   if (krblk_revive)
+   {
+      krblk *g = blk_revive(cpu, area, idx, pc, code, mask);
+      if (g)
+         return g;
+   }
    if (pool_used >= POOL_BLOCKS && pool_nfree == 0)
    {
       if (krblk_pool_reuse)
@@ -356,6 +368,7 @@ krblk *blk_build(SH2_struct *sh, int area, u32 idx, u32 pc)
    b->in_head = 0;
    b->loopcls = 0;
    b->watch = 0;
+   b->swept = 0;
    memset(b->link, 0, sizeof(b->link));
    blk_pages(b, 1);
    krblk_stats[KRBLK_ST_BUILT]++;

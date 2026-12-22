@@ -1,6 +1,6 @@
 /*  Wii U port of Kronos: the SH-2 block cache core (SH2CORE_KRONOS_BLOCK). The rules are in krblk.h. This file:
-    lookup, the dispatcher (krblk_exec), init and the SH2Interface; the pool and the write notify are
-    krblk_pool.c and krblk_notify.c (krblk_int.h).
+    lookup, the dispatcher (krblk_exec), init and the SH2Interface; the pool, F5 revive and the write notify are
+    krblk_pool.c, krblk_revive.c and krblk_notify.c (krblk_int.h).
 
     This file is part of the Wii U port of Kronos (GPL-2.0-or-later, as Kronos and Yabause). It follows the
     block cache of our Yabause Wii U port (sh2_ppc/sh2blk.c there), rewritten for Kronos's interpreter tables.

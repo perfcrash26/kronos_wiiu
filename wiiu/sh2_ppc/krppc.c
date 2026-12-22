@@ -843,8 +843,11 @@ u32 FASTCALL krppc_inject_hook(SH2_struct *sh, u32 index)
    return 0;
 }
 
+u32 krppc_cc_gen;
+
 void krppc_reset(void)
 {
+   krppc_cc_gen++;
    if (cc_state == 1)
    {
 #ifdef KRPPC_SIM
