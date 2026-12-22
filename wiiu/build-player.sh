@@ -14,6 +14,7 @@ CTX_ARG=${CTX:+--context $CTX}   # CTX=<docker context>: another Docker host (de
 M=1; case " $* " in *" KR_RELEASE=1 "*) M=0 ;; esac
 [ -n "${CORE_A:-}" ] || [ -f wiiu/build/kronos_core_wiiu_m$M.a ] || { echo "no wiiu/build/kronos_core_wiiu_m$M.a: build the core first (see above)"; exit 1; }
 CORE=${CORE_A:-/src/wiiu/build/kronos_core_wiiu_m$M.a}
+GXA=${GXCORE_A:-/src/wiiu/build/gxcore_wiiu_m$M.a}   # gxcore (build-core.sh GX2=1): m1 with, m0 without the run-time compiler
 CGMOUNT=; [ -n "${CAFEGLSL_DIR:-}" ] && CGMOUNT="-v $CAFEGLSL_DIR:/opt/cafeglsl:ro"   # a local CafeGLSL over the image's
 # the launcher shows the commit: short hash of HEAD, "-dirty" when tracked files differ from it
 COMMIT=$(git rev-parse --short HEAD 2>/dev/null || echo unknown)
@@ -21,6 +22,6 @@ COMMIT=$(git rev-parse --short HEAD 2>/dev/null || echo unknown)
 mkdir -p wiiu/build
 docker $CTX_ARG run --rm -v "$PWD":/src $CGMOUNT -w /src/wiiu/player --entrypoint sh "${KRONOS_IMAGE:-kronos-wiiu}" -c "
   set -e
-  make wiiu CORE_A=$CORE OUT=/src/wiiu/build/player COMMIT=$COMMIT $* > /src/wiiu/build/player-wiiu.log 2>&1 || { grep -E 'error|Error|undefined|warning' /src/wiiu/build/player-wiiu.log | head -40; exit 1; }
+  make wiiu CORE_A=$CORE GXCORE_A=$GXA OUT=/src/wiiu/build/player COMMIT=$COMMIT $* > /src/wiiu/build/player-wiiu.log 2>&1 || { grep -E 'error|Error|undefined|warning' /src/wiiu/build/player-wiiu.log | head -40; exit 1; }
   grep -E 'warning' /src/wiiu/build/player-wiiu.log | head -20
   ls -la /src/wiiu/build/player /src/wiiu/build/player/content | grep -v obj"

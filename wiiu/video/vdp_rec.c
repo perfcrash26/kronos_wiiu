@@ -10,6 +10,8 @@
 #include "vdp1.h"
 #include "vdp2.h"
 #include "vdp_rec.h"
+#include "krcensus.h"
+#include "krplay.h"
 
 #ifdef VREC_WIIU
 #include <coreinit/thread.h>
@@ -230,6 +232,19 @@ void vrec_frame_mark(uint32_t frame)
 	s->mark_events = ev;
 	s->mark_bytes = by;
 	s->mark_cost_ticks = co;
+	if (krc_on) {
+		struct krc_ring r;
+		r.bytes = by;
+		r.events = ev;
+		r.v1_pages = s->vdp1_pages;
+		r.v2_pages = s->vdp2_pages;
+		r.cram_versions = s->cram_versions;
+		r.fb_rows = s->fb_rows;
+		r.readbacks = s->events[VREC_READBACK];
+		r.full_waits = s->full_waits;
+		r.cost_us = vrec_ticks_us(co);
+		krc_frame(frame, &r);
+	}
 }
 
 void vrec_stats_line(char *buf, unsigned size)
@@ -344,7 +359,7 @@ static int wrap_range(int first, int last, writebytefunc wbp, writewordfunc wwp,
 void vrec_wrap_check(void)
 {
 	int changed;
-	if (!ring)
+	if (!ring || krplay_on)	/* recording: krplay.c's handlers are in front of these */
 		return;
 	changed = wrap_range(V1_FIRST, V1_LAST, wmark1bp, wmark1wp, wmark1lp, wmark1bc, wmark1wc, wmark1lc);
 	changed |= wrap_range(V2_FIRST, V2_LAST, wmark2bp, wmark2wp, wmark2lp, wmark2bc, wmark2wc, wmark2lc);
@@ -402,6 +417,12 @@ void vrec_vdp1_flush_pages(void)
 int vrec_vdp2_dirty(unsigned page)
 {
 	return page < VDP2_PAGES && (dirty2[page >> 5] & (1u << (page & 31))) != 0;
+}
+
+void vrec_dirty_bits(uint32_t v1[4], uint32_t v2[8])
+{
+	memcpy(v1, dirty1, sizeof(dirty1));
+	memcpy(v2, dirty2, sizeof(dirty2));
 }
 
 void vrec_vdp2_flush_pages(void)

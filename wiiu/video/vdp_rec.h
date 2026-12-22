@@ -34,8 +34,7 @@ enum vrec_type {
 	VREC_VDP1_SWAP,		/* u32 drawframe, u32 readframe (after the swap) */
 	VREC_VDP1_FB_CPU,	/* u32 frame, u32 count, then count x { u32 row, 512 x u32 pixels } (CPU-written rows) */
 	VREC_VDP2_PAGES,	/* u32 count, then count x { u32 page, 4096 bytes } (VDP2 RAM, Saturn byte order) */
-	VREC_VDP2_FRAME,	/* struct vrec_vdp2_frame, then lines x Vdp2, lines x s32 colour-RAM index,
-				   and (flag VREC_F2_CELLSCROLL) lines x struct CellScrollData */
+	VREC_VDP2_FRAME,	/* struct vrec_vdp2_frame, then lines x Vdp2, lines x s32 colour-RAM index */
 	VREC_CRAM_VERSION,	/* u32 index, 4096 bytes of colour RAM (raw) */
 	VREC_COMPOSE,		/* struct vrec_compose */
 	VREC_READBACK,		/* u32 frame: the CPU read the VDP1 framebuffer (a marker for now) */
@@ -78,7 +77,6 @@ struct vrec_vdp1_erase {
 };
 
 #define VREC_F2_DISPLAY_ON 1	/* TVMD bit 15 at VBlank-in */
-#define VREC_F2_CELLSCROLL 2	/* cell scroll rows follow (some line enables NBG0/1 vertical cell scroll) */
 
 struct vrec_vdp2_frame {
 	uint32_t lines;		/* yabsys.VBlankLineCount at VBlank-in, at most 270 */
@@ -104,6 +102,7 @@ void vrec_vdp1_flush_pages(void);	/* VDP1_PAGES for dirty VDP1 RAM, before a VDP
 void vrec_vdp2_flush_pages(void);	/* VDP2_PAGES for dirty VDP2 RAM */
 void vrec_invalidate_all(void);		/* every page dirty + VREC_INVALIDATE_ALL */
 int vrec_vdp2_dirty(unsigned page);	/* written since the last VDP2_PAGES (checks of the render side's copy) */
+void vrec_dirty_bits(uint32_t v1[4], uint32_t v2[8]);	/* the dirty-page bits now (census, krcensus.h) */
 uint32_t vrec_used(void);		/* bytes in the ring now */
 /* called by a producer that has waited for space for about 2 s (and every 2 s after): the render thread's state */
 extern void (*vrec_stall_hook)(double waited_s);

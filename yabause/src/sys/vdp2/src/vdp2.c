@@ -38,6 +38,7 @@
 #include "threads.h"
 #include "yui.h"
 #include "ygl.h"
+#include "../../../../../wiiu/include/krhooks.h"   /* Wii U port */
 
 u8 * Vdp2Ram;
 u8 * Vdp2ColorRam;
@@ -619,6 +620,7 @@ void Vdp2HBlankIN(void) {
   if (yabsys.LineCount < yabsys.VBlankLineCount) {
     u32 cell_scroll_table_start_addr = (Vdp2Regs->VCSTA.all & 0x7FFFE) << 1;
     memcpy(Vdp2Lines + yabsys.LineCount, Vdp2Regs, sizeof(Vdp2));
+    if (KR_VDP2_CELL_SCROLL)   /* Wii U port: off, nothing reads the copy */
     for (int i = 0; i < 88; i++)
     {
       cell_scroll_data[yabsys.LineCount].data[i] = Vdp2RamReadLong(NULL, Vdp2Ram, cell_scroll_table_start_addr + i * 4);

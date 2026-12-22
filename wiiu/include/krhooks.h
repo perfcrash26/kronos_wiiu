@@ -4,6 +4,7 @@
     KRONOS_SH2BLK for the SH-2 block cache, KRONOS_SCHED for the span scheduler) get:
       - the sound frame beside the emulation frame (KR_SCSP_*, scsp.c) and the switches of the port's exact fast
         paths (krfast.h: kr_scu_idle, kr_dma_fast, kr_scsp_sync);
+      - no copy of the vertical cell-scroll table per line (KR_VDP2_CELL_SCROLL, vdp2.c): nothing reads it;
       - the block cache's table hooks (krblk.h) and the span scheduler (krsched.h, KRONOS_SCHED);
       - with KR_MEASURE=1 (wiiu/kronos.mk) the measurement tools, all off unless a frontend turns them on: the time
         ledger KRL_* / krl_* (krledger.h), the event counters krp_* (krprobe.h) and the guest profiler krprof_*
@@ -82,6 +83,9 @@ void kr_scsp_req_frame_sync(int n);
 #define KR_SCSP_REQ_FRAME_SYNC(n) kr_scsp_req_frame_sync(n)
 #define KR_SCSP_FRAME_START(cycles) ScspFrameStart(cycles)
 #define KR_SCSP_FRAME_END() do { if (kr_scsp_ovl) ScspSyncFrameSlow(1); } while (0)
+/* vdp2.c Vdp2HBlankIN: copy the vertical cell-scroll table per line into cell_scroll_data (upstream: 1). Off: the GX2
+   renderer reads the table from its VRAM copy (gxr_vdp2.c) and nothing reads cell_scroll_data */
+#define KR_VDP2_CELL_SCROLL 0
 #else
 #define KR_SCU_DMA_EXEC(generic, dma, time) (generic)((dma), (time))
 #define KR_SCSP_SYNC() ((void)0)
@@ -91,6 +95,7 @@ void kr_scsp_req_frame_sync(int n);
 #define KR_SCSP_REQ_FRAME_SYNC(n) ((void)0)
 #define KR_SCSP_FRAME_START(cycles) 0
 #define KR_SCSP_FRAME_END() ((void)0)
+#define KR_VDP2_CELL_SCROLL 1
 #endif
 
 #if defined(KRONOS_NULLVID) && KR_MEASURE

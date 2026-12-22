@@ -17,8 +17,12 @@
 #include "vdp2.h"
 #include "vdp_rec.h"
 #include "gxr.h"
-#include "gx.h"
+#include "gxcore/gx.h"
+#include "gxcore/log.h"
 #include "gxr_int.h"
+#include "gxr_gpu.h"
+#include "gxr_present.h"
+#include "krcensus.h"	/* the graphics census (bench census=1): counts only */
 
 #ifdef VREC_WIIU
 #include <malloc.h>
@@ -27,8 +31,6 @@
 #else
 #include <pthread.h>
 #include <time.h>
-#include <EGL/egl.h>
-#include <EGL/eglext.h>
 #endif
 
 /* ---- log ---- */
@@ -41,7 +43,7 @@ static void (*log_fn)(const char *) = log_stderr;
 void gxr_set_log(void (*fn)(const char *line))
 {
 	log_fn = fn ? fn : log_stderr;
-	gx_set_log(log_fn);
+	gxc_set_log(log_fn);
 }
 
 void gxr_log(const char *fmt, ...)
@@ -64,23 +66,32 @@ void gxr_bench_shot_from(int frame)
 	opt_shot_from = frame > 0 ? (uint32_t)frame : 0;
 }
 
-/* gpu_ts=1: GPU timestamps per composed frame (gx.h gx_ts_*), a "GPU" line with every report */
+/* gpu_ts=1: GPU timestamps per composed frame (gxr_gpu.h gxr_ts_*), a "GPU" line with every report */
 static int opt_gpu_ts, ts_need_start = 1;
 static volatile int ts_report_frame = -1;	/* set by gxr_bench_report, logged by the render thread */
 void gxr_bench_gpu_ts(int on)
 {
 	opt_gpu_ts = on;
 }
-static int dbg_verify;	/* gxinv bit 5: check the GPU VRAM copy after each page upload of generations 130-260 (Cemu stale-copy hunt) */
-static int dbg_layers;	/* gxinv bit 7: layer textures as PPMs on shot frames */
 static unsigned dbg_ev[VREC_COUNT];	/* events consumed since the last UPLCHK check */
 void gxr_bench_gx_invalidate(int mode)
 {
-	gx_set_tex_invalidate(mode);
-	dbg_verify = (mode & 32) != 0;
-	dbg_layers = (mode & 128) != 0;
-	gxr_dbg_nbg = (mode >> 8) & 15;
-	gxr_dbg_cmp = (mode >> 12) & 15;
+	gxr_dbg_set(mode);	/* debug switches (gxr_gpu.h) */
+}
+
+void gxr_bench_present_tv(int tv)
+{
+	gxr_present_tv(tv);
+}
+
+void gxr_bench_present_mode(int mode)
+{
+	gxr_present_mode(mode);
+}
+
+void gxr_bench_shaders_from_text(int on)
+{
+	gxr_gpu_shaders_from_text(on);
 }
 static char opt_shot_dir[400], opt_label[64] = "run";
 
@@ -95,10 +106,10 @@ void gxr_bench_options(int present, int shot_every, const char *shot_dir, const 
 /* ---- consumer state ---- */
 static volatile int stop_thread;	/* gxr_final_shutdown */
 static volatile int frozen, busy, thread_done;	/* gxr_freeze; an event in progress; the thread has ended */
-static volatile int quiesced;	/* frozen and the GPU has finished (gx_quiesce on the render thread) */
+static volatile int quiesced;	/* frozen and the GPU has finished (gxr_gpu_quiesce on the render thread) */
 static int started;	/* gxr_start */
 static uint64_t seen[VREC_COUNT];
-static uint64_t busy_ticks, compose_ticks, present_ticks;	/* render thread CPU: all work, compose(), gx_present */
+static uint64_t busy_ticks, compose_ticks, present_ticks;	/* render thread CPU: all work, compose(), the present */
 static uint32_t composed, skipped, shots, compose_seen;
 static volatile int ui_on;	/* a player menu picture is up (gxr_ui_show): composed game pictures are not presented */
 
@@ -132,49 +143,19 @@ static void sleep_a_little(void)
 int gxr_gpu_up;
 #define gpu_up gxr_gpu_up
 static volatile int gpu_tried;	/* gpu_init has returned (either way): the player's menus wait for it */
-static gx_tex *t_out, *t_model;		/* the composed picture; the Kronos-GL model picture (shot frames) */
+static gxc_tex *t_out, *t_model;		/* the composed picture; the Kronos-GL model picture (shot frames) */
 /* the player's recording note: a small red square at the picture's top right while a scene records (after the
    bench shot read-back; the player's read-backs of the picture show it) */
 volatile int gxr_rec_mark;
-static gx_tex *t_rec;
+static gxc_tex *t_rec;
 static unsigned out_w, out_h;
 static uint8_t *pix;			/* read-back, RGBA */
-
-#ifndef VREC_WIIU
-/* x86: this thread's own GL 4.5 core context, EGL surfaceless (as wiiu/video/gxtest) */
-static int egl_up(void)
-{
-	PFNEGLGETPLATFORMDISPLAYEXTPROC gpd =
-		(PFNEGLGETPLATFORMDISPLAYEXTPROC)eglGetProcAddress("eglGetPlatformDisplayEXT");
-	static const EGLint cattr[] = { EGL_SURFACE_TYPE, EGL_PBUFFER_BIT, EGL_RENDERABLE_TYPE, EGL_OPENGL_BIT,
-					EGL_NONE };
-	static const EGLint xattr[] = { EGL_CONTEXT_MAJOR_VERSION, 4, EGL_CONTEXT_MINOR_VERSION, 5,
-					EGL_CONTEXT_OPENGL_PROFILE_MASK, EGL_CONTEXT_OPENGL_CORE_PROFILE_BIT, EGL_NONE };
-	EGLDisplay dpy = gpd ? gpd(EGL_PLATFORM_SURFACELESS_MESA, EGL_DEFAULT_DISPLAY, NULL) : EGL_NO_DISPLAY;
-	EGLint maj, min, n;
-	EGLConfig cfg;
-	EGLContext ctx;
-	if (dpy == EGL_NO_DISPLAY || !eglInitialize(dpy, &maj, &min) || !eglBindAPI(EGL_OPENGL_API) ||
-	    !eglChooseConfig(dpy, cattr, &cfg, 1, &n) || n < 1)
-		return 0;
-	ctx = eglCreateContext(dpy, cfg, EGL_NO_CONTEXT, xattr);
-	return ctx != EGL_NO_CONTEXT && eglMakeCurrent(dpy, EGL_NO_SURFACE, EGL_NO_SURFACE, ctx);
-}
-#endif
 
 static int gpu_init(void)
 {
 	uint64_t t0 = vrec_ticks();
-#ifndef VREC_WIIU
-	if (!egl_up()) {
-		glog("GXR ERROR: no EGL/GL context");
+	if (!gxr_gpu_init())	/* x86: the thread's EGL surfaceless GL context first */
 		return 0;
-	}
-#endif
-	if (!gx_init()) {
-		glog("GXR ERROR: gx_init");
-		return 0;
-	}
 	pix = (uint8_t *)malloc(704 * 512 * 4);
 	if (!gxr_vdp2_init() || !pix) {
 		glog("GXR ERROR: vdp2 programs/textures");
@@ -184,10 +165,11 @@ static int gpu_init(void)
 		glog("GXR ERROR: vdp1 programs/textures");
 		return 0;
 	}
-	/* the present program too, now, while the heap is unfragmented (a first present after the shot read-backs had
-	   CafeGLSL crash in Cemu): a border-only frame */
-	gx_present(NULL);
-	glog("GXR gpu up: backend=%s in %.1f ms", gx_backend_name(), vrec_ticks_us(vrec_ticks() - t0) / 1000.0);
+	/* the present program and screen targets too, now, while the heap is unfragmented (a first present after the shot
+	   read-backs had CafeGLSL crash in Cemu): a border-only frame */
+	gxr_present_ui(NULL);
+	glog("GXR gpu up: backend=%s pres=%d in %.1f ms", gxr_gpu_backend(), gxr_present_get_mode(),
+	     vrec_ticks_us(vrec_ticks() - t0) / 1000.0);
 	return 1;
 }
 
@@ -217,14 +199,14 @@ static uint64_t fnv64(uint64_t h, const uint8_t *p, size_t n)
 }
 
 /* read back, hash, PPM. tag: "PICTURE" (the picture) or "PICTUREKM" (Kronos-GL model); PPM suffix "" or "km" */
-static void picture(gx_tex *t, uint32_t frame, const char *tag, const char *suffix, const struct gxr_frame_info *fi,
+static void picture(gxc_tex *t, uint32_t frame, const char *tag, const char *suffix, const struct gxr_frame_info *fi,
 		    uint32_t vdp1)
 {
 	const Vdp2 *r = &gxr_lines[0];
 	uint64_t h = 0xcbf29ce484222325ull;
 	unsigned i;
 	uint8_t *rgb;
-	if (!gx_readback(t, pix, out_w * 4)) {
+	if (!gxc_readback(t, pix, out_w * 4)) {
 		glog("GXR ERROR: read-back f=%u", (unsigned)frame);
 		return;
 	}
@@ -282,6 +264,7 @@ static void compose(const struct vrec_compose *c)
 	uint64_t t0;
 	struct gxr_frame_info fi;
 	uint32_t vdp1 = vdp1_draws[c->readframe & 1] + vdp1_cpu_rows[c->readframe & 1];
+	uint64_t present_t = 0;
 	compose_seen++;
 	if (!gpu_up || !have_frame)
 		return;
@@ -290,14 +273,18 @@ static void compose(const struct vrec_compose *c)
 		skipped++;
 		return;
 	}
+	/* pacing (gxr_present.h, pres=2): no compose while the last picture waits for its flip */
+	if (!shot && !ui_on && !gxr_present_want_compose())
+		return;
 	t0 = vrec_ticks();
 	display_size(gxr_lines[0].TVMD, (int)gxr_frame_pal, &w, &h, &rep);
 	if (!t_out || w != out_w || h != out_h) {
 		stage = 1;
-		gx_tex_destroy(t_out);
-		gx_tex_destroy(t_model);
-		t_out = gx_tex_create(w, h, GX_RGBA8, GX_TEX_TARGET);
-		t_model = gx_tex_create(w, h, GX_RGBA8, GX_TEX_TARGET);
+		gxr_present_drop();	/* a pending picture must not outlive its texture */
+		gxc_tex_destroy(t_out);
+		gxc_tex_destroy(t_model);
+		t_out = gxc_tex_create(w, h, GXC_RGBA8, GXC_TEX_TARGET);
+		t_model = gxc_tex_create(w, h, GXC_RGBA8, GXC_TEX_TARGET);
 		out_w = w;
 		out_h = h;
 		if (!t_out || !t_model)
@@ -307,14 +294,14 @@ static void compose(const struct vrec_compose *c)
 	stage = 3;
 	{
 		uint64_t ta = vrec_ticks();
-		gx_ts_mark(GX_TS_UPLOADED);
+		gxr_ts_mark(GXR_TS_UPLOADED);
 		gxr_vdp1_flush();
 		gxr_vdp2_compose(t_out, w, h, rep, c->display_on != 0, 0, gxr_vdp1_fb(c->readframe), &fi);
-		gx_ts_mark(GX_TS_COMPOSED);
+		gxr_ts_mark(GXR_TS_COMPOSED);
 		if (shot) {
 			/* cost (x86 mirror: llvmpipe, not Latte numbers): CPU parameter setup, all calls issued, picture done */
 			uint64_t tb = vrec_ticks();
-			gx_readback(t_out, pix, out_w * 4);
+			gxc_readback(t_out, pix, out_w * 4);
 			cost_setup_ms += fi.cpu_setup_ms;
 			cost_issue_ms += vrec_ticks_us(tb - ta) / 1000.0;
 			cost_done_ms += vrec_ticks_us(vrec_ticks() - ta) / 1000.0;
@@ -326,8 +313,9 @@ static void compose(const struct vrec_compose *c)
 		struct gxr_frame_info fk;
 		stage = 4;
 		picture(t_out, c->frame, "PICTURE", "", &fi, vdp1);
-		if (dbg_layers && opt_shot_dir[0])
-			gxr_vdp2_dump_layers(opt_shot_dir, opt_label, c->frame);		stage = 3;
+		if (gxr_dbg.layers && opt_shot_dir[0])
+			gxr_vdp2_dump_layers(opt_shot_dir, opt_label, c->frame);
+		stage = 3;
 		gxr_vdp2_compose(t_model, w, h, rep, c->display_on != 0, 1, gxr_vdp1_fb(c->readframe), &fk);
 		stage = 4;
 		picture(t_model, c->frame, "PICTUREKM", "km", &fk, vdp1);
@@ -336,8 +324,8 @@ static void compose(const struct vrec_compose *c)
 			char d[160];
 			unsigned bad = gxr_vdp2_check_vram(gxr_vram, 128, &first, d, sizeof(d));
 			if (bad || opt_shot_every <= 5)
-				glog("GXR VRAMCHK %s f=%u gpu_copy_bad_pages=%u first=%d %s gen=%u/%u wraps=%u", opt_label, (unsigned)c->frame,
-				     bad, first, d, first >= 0 ? (unsigned)vgen[first] : 0u, (unsigned)vgen_now, gx_stream_wraps());
+				glog("GXR VRAMCHK %s f=%u gpu_copy_bad_pages=%u first=%d %s gen=%u/%u stream_waits=%u", opt_label, (unsigned)c->frame,
+				     bad, first, d, first >= 0 ? (unsigned)vgen[first] : 0u, (unsigned)vgen_now, gxr_gpu_stream_waits());
 			bad = gxr_vdp1_check_ram(&first, d, sizeof(d));
 			if (bad)
 				glog("GXR VDP1RAMCHK %s f=%u gpu_copy_bad_pages=%u first=%d %s", opt_label, (unsigned)c->frame,
@@ -346,93 +334,122 @@ static void compose(const struct vrec_compose *c)
 	}
 	stage = 5;
 	if (gxr_rec_mark && out_w > 24) {
-		if (!t_rec && (t_rec = gx_tex_create(8, 8, GX_RGBA8, GX_TEX_TARGET))) {
-			gx_set_target(t_rec);
-			gx_clear(0.9f, 0.05f, 0.05f, 1.0f);
+		if (!t_rec && (t_rec = gxc_tex_create(8, 8, GXC_RGBA8, GXC_TEX_TARGET))) {
+			gxc_set_target(t_rec);
+			gxc_clear(0.9f, 0.05f, 0.05f, 1.0f);
 		}
 		if (t_rec)
-			gx_copy_rect(t_out, (int)out_w - 14, 6, t_rec, 0, 0, 8, 8);
+			gxc_copy_rect(t_out, (int)out_w - 14, 6, t_rec, 0, 0, 8, 8);
 	}
 	if (!ui_on) {	/* a player menu is up (gxr_ui_show): it keeps the screen */
 		uint64_t tp = vrec_ticks();
-		gx_present(t_out);	/* waits for the previous swap */
-		present_ticks += vrec_ticks() - tp;
+		gxr_present_frame(t_out);	/* pacing policy: gxr_present.h */
+		present_t = vrec_ticks() - tp;
+		present_ticks += present_t;
+	} else {	/* the frame record ends here (no present) */
+		gxr_ts_mark(GXR_TS_PDRAWN);
+		gxr_ts_mark(GXR_TS_PCOPIED);
+		gxr_ts_mark(GXR_TS_PRESENTED);
 	}
-	gx_ts_mark(GX_TS_PRESENTED);
 	ts_need_start = 1;
 	stage = 0;
 	compose_ticks += vrec_ticks() - t0;
+	if (krc_on) {
+		struct krc_compose k;
+		k.layers = fi.layers;
+		k.other = fi.other;
+		k.feat = fi.feat;
+		k.cram_max = fi.cram_max;
+		memcpy(k.fmt, fi.fmt, sizeof(k.fmt));
+		krc_rt_compose(&k, vrec_ticks_us(present_t));
+	}
 }
 
-static void consume(const struct vrec_hdr *e)
+/* the GPU timestamps: the report gxr_bench_report asked for, and the start of the next frame's GPU work */
+static void consume_gpu_ts(void)
 {
 	if (ts_report_frame >= 0 && gpu_up) {	/* gxr_bench_report asked: the GPU window, from this thread */
 		char l[400];
-		gx_ts_report(l, sizeof(l));
+		gxr_ts_report(l, sizeof(l));
 		if (l[0])
 			glog("GPU %s f=%d %s", opt_label, ts_report_frame, l);
 		ts_report_frame = -1;
 	}
 	if (ts_need_start && gpu_up) {	/* the first event after a present starts the next frame's GPU work */
-		gx_ts_enable(opt_gpu_ts);
-		gx_ts_frame();
+		gxr_ts_enable(opt_gpu_ts);
+		gxr_ts_frame();
 		ts_need_start = 0;
 	}
+}
+
+/* VREC_VDP2_PAGES: VDP2 RAM pages to the shadow and the GPU (and the upload check of gxinv verify) */
+static void consume_vdp2_pages(const struct vrec_hdr *e)
+{
+	const uint32_t *p = (const uint32_t *)(e + 1);
+	uint32_t n = *p++, i;
+	for (i = 0; i < n; i++, p += 1 + 1024)
+		if (p[0] < 256) {
+			memcpy(gxr_vram + p[0] * 4096, p + 1, 4096);
+			vgen[p[0]] = ++vgen_now;
+			if (gpu_up)
+				gxr_vdp2_vram_page(p[0], (const uint8_t *)(p + 1));
+			if (gpu_up && gxr_dbg.verify && vgen_now >= 130 && vgen_now <= 260) {
+				static unsigned last_bad;
+				int first;
+				char d[400];
+				unsigned bad = gxr_vdp2_check_vram(gxr_vram, 128, &first, d, sizeof(d));
+				if (bad != last_bad)
+					glog("GXR UPLCHK gen=%u page=%u frame=%u bad=%u first=%d %s events since: v1pages=%u cmd=%u erase=%u swap=%u v2pages=%u v2frame=%u cram=%u compose=%u", (unsigned)vgen_now, (unsigned)p[0],
+					     (unsigned)seen[VREC_FRAME], bad, first, d, dbg_ev[VREC_VDP1_PAGES], dbg_ev[VREC_VDP1_CMD], dbg_ev[VREC_VDP1_ERASE], dbg_ev[VREC_VDP1_SWAP], dbg_ev[VREC_VDP2_PAGES], dbg_ev[VREC_VDP2_FRAME], dbg_ev[VREC_CRAM_VERSION], dbg_ev[VREC_COMPOSE]);
+				memset(dbg_ev, 0, sizeof(dbg_ev));
+				last_bad = bad;
+			}
+		}
+}
+
+/* VREC_CRAM_VERSION: a colour-RAM row to the shadow (and the GPU but for the live row) */
+static void consume_cram_version(const struct vrec_hdr *e)
+{
+	const uint32_t *p = (const uint32_t *)(e + 1);
+	if (p[0] != GXR_CRAM_LIVE)
+		cram_versions_frame++;
+	if (p[0] < GXR_CRAM_ROWS) {
+		/* colour RAM is Kronos's T2 memory (native 16-bit words): Saturn byte order on the Wii U, swapped
+		   in each word on a little-endian host (memory.h T2ReadWord); the shadow and the GPU row hold
+		   Saturn order */
+		uint8_t *c = gxr_cram[p[0]];
+#ifdef WORDS_BIGENDIAN
+		memcpy(c, p + 1, 4096);
+#else
+		const uint8_t *s = (const uint8_t *)(p + 1);
+		unsigned i;
+		for (i = 0; i < 4096; i += 2) {
+			c[i] = s[i + 1];
+			c[i + 1] = s[i];
+		}
+#endif
+		/* the live row reaches the GPU only when a layer reads it (gxr_vdp2_compose): fewer upload draws */
+		if (gpu_up && p[0] != GXR_CRAM_LIVE)
+			gxr_vdp2_cram_version(p[0], c);
+		if (p[0] == GXR_CRAM_LIVE)
+			gxr_cram_live_dirty = 1;
+	}
+}
+
+static void consume(const struct vrec_hdr *e)
+{
+	consume_gpu_ts();
 	if (e->type < VREC_COUNT)
 		seen[e->type]++;
-	if (dbg_verify && e->type < VREC_COUNT)
+	if (gxr_dbg.verify && e->type < VREC_COUNT)
 		dbg_ev[e->type]++;
 	switch (e->type) {
-	case VREC_VDP2_PAGES: {
-		const uint32_t *p = (const uint32_t *)(e + 1);
-		uint32_t n = *p++, i;
-		for (i = 0; i < n; i++, p += 1 + 1024)
-			if (p[0] < 256) {
-				memcpy(gxr_vram + p[0] * 4096, p + 1, 4096);
-				vgen[p[0]] = ++vgen_now;
-				if (gpu_up)
-					gxr_vdp2_vram_page(p[0], (const uint8_t *)(p + 1));
-				if (gpu_up && dbg_verify && vgen_now >= 130 && vgen_now <= 260) {
-					static unsigned last_bad;
-					int first;
-					char d[400];
-					unsigned bad = gxr_vdp2_check_vram(gxr_vram, 128, &first, d, sizeof(d));
-					if (bad != last_bad)
-						glog("GXR UPLCHK gen=%u page=%u frame=%u bad=%u first=%d %s events since: v1pages=%u cmd=%u erase=%u swap=%u v2pages=%u v2frame=%u cram=%u compose=%u", (unsigned)vgen_now, (unsigned)p[0],
-						     (unsigned)seen[VREC_FRAME], bad, first, d, dbg_ev[VREC_VDP1_PAGES], dbg_ev[VREC_VDP1_CMD], dbg_ev[VREC_VDP1_ERASE], dbg_ev[VREC_VDP1_SWAP], dbg_ev[VREC_VDP2_PAGES], dbg_ev[VREC_VDP2_FRAME], dbg_ev[VREC_CRAM_VERSION], dbg_ev[VREC_COMPOSE]);
-					memset(dbg_ev, 0, sizeof(dbg_ev));
-					last_bad = bad;
-				}
-			}
+	case VREC_VDP2_PAGES:
+		consume_vdp2_pages(e);
 		break;
-	}
-	case VREC_CRAM_VERSION: {
-		const uint32_t *p = (const uint32_t *)(e + 1);
-		if (p[0] != GXR_CRAM_LIVE)
-			cram_versions_frame++;
-		if (p[0] < GXR_CRAM_ROWS) {
-			/* colour RAM is Kronos's T2 memory (native 16-bit words): Saturn byte order on the Wii U, swapped
-			   in each word on a little-endian host (memory.h T2ReadWord); the shadow and the GPU row hold
-			   Saturn order */
-			uint8_t *c = gxr_cram[p[0]];
-#ifdef WORDS_BIGENDIAN
-			memcpy(c, p + 1, 4096);
-#else
-			const uint8_t *s = (const uint8_t *)(p + 1);
-			unsigned i;
-			for (i = 0; i < 4096; i += 2) {
-				c[i] = s[i + 1];
-				c[i + 1] = s[i];
-			}
-#endif
-			/* the live row reaches the GPU only when a layer reads it (gxr_vdp2_compose): fewer upload draws */
-			if (gpu_up && p[0] != GXR_CRAM_LIVE)
-				gxr_vdp2_cram_version(p[0], c);
-			if (p[0] == GXR_CRAM_LIVE)
-				gxr_cram_live_dirty = 1;
-		}
+	case VREC_CRAM_VERSION:
+		consume_cram_version(e);
 		break;
-	}
 	case VREC_VDP1_LIST_BEGIN:
 	case VREC_VDP1_LIST_END:
 		if (e->size >= 12)
@@ -471,6 +488,11 @@ static void consume(const struct vrec_hdr *e)
 		gxr_vdp1_fb_cpu(p);
 		break;
 	}
+	case VREC_FRAME:
+		if (krc_on && e->size >= 4)
+			krc_rt_frame(((const uint32_t *)(e + 1))[0], gxr_gpu_draws(), gxr_vdp1_stats.draws, gxr_vdp1_stats.copies,
+				     gxr_vdp1_stats.endtabs);
+		break;
 	case VREC_COMPOSE:
 		if (opt_present)
 			compose((const struct vrec_compose *)(e + 1));
@@ -484,7 +506,7 @@ static void consume(const struct vrec_hdr *e)
 /* ---- the player's screens (gxr.h gxr_ui_*): the frontend hands pictures over, this thread shows them ---- */
 static uint32_t *ui_buf;			/* GXR_UI_W x GXR_UI_H, written by the frontend while ui_drawn == ui_seq */
 static volatile uint32_t ui_seq, ui_drawn;	/* pictures handed over / shown (or hidden) */
-static gx_tex *t_ui;
+static gxc_tex *t_ui;
 static volatile uint32_t snap_req, snap_done;	/* gxr_ui_snapshot asks, this thread reads back */
 static volatile int snap_ok;
 
@@ -492,20 +514,20 @@ static void ui_work(void)
 {
 	uint32_t s = __atomic_load_n(&ui_seq, __ATOMIC_ACQUIRE), q = snap_req;
 	if (q != snap_done) {	/* the last composed picture into pix (the shot path's buffer; no frame runs now) */
-		snap_ok = t_out && have_frame && gx_readback(t_out, pix, out_w * 4);
+		snap_ok = t_out && have_frame && gxc_readback(t_out, pix, out_w * 4);
 		__atomic_store_n(&snap_done, q, __ATOMIC_RELEASE);
 	}
 	if (s == ui_drawn)
 		return;
 	if (ui_on && ui_buf) {
 		if (!t_ui)
-			t_ui = gx_tex_create(GXR_UI_W, GXR_UI_H, GX_RGBA8, 0);
+			t_ui = gxc_tex_create(GXR_UI_W, GXR_UI_H, GXC_RGBA8, 0);
 		if (t_ui) {
-			gx_tex_upload(t_ui, 0, 0, GXR_UI_W, GXR_UI_H, ui_buf, GXR_UI_W * 4);
-			gx_present(t_ui);
+			gxc_tex_upload(t_ui, 0, 0, GXR_UI_W, GXR_UI_H, ui_buf, GXR_UI_W * 4);
+			gxr_present_ui(t_ui);
 		}
 	} else if (t_out && have_frame)
-		gx_present(t_out);	/* back to the game's last picture */
+		gxr_present_ui(t_out);	/* back to the game's last picture */
 	__atomic_store_n(&ui_drawn, s, __ATOMIC_RELEASE);
 }
 
@@ -554,11 +576,12 @@ static void replay_loop(void)
 	gpu_tried = 1;
 	while (!stop_thread) {
 		const struct vrec_hdr *e;
-		uint64_t t0;
+		uint64_t t0, dt;
+		int type;
 		if (frozen) {	/* the app is leaving (gxr_freeze): no GX2 call while ProcUI takes the foreground */
 			if (!quiesced) {	/* but first let the GPU finish, while the app still owns it */
 				if (gpu_up)
-					gx_quiesce();
+					gxr_gpu_quiesce();
 				quiesced = 1;
 			}
 			sleep_a_little();
@@ -566,6 +589,8 @@ static void replay_loop(void)
 		}
 		if (gpu_up && (ui_seq != ui_drawn || snap_req != snap_done))
 			ui_work();
+		if (gpu_up)	/* a picture waiting for its flip (gxr_present.h: pres=1 / 2) */
+			gxr_present_poll();
 		busy = 1;
 		e = vrec_peek();
 		if (!e || frozen) {
@@ -575,21 +600,25 @@ static void replay_loop(void)
 			continue;
 		}
 		t0 = vrec_ticks();
+		type = e->type;
 		consume(e);
 		vrec_release(e);
-		busy_ticks += vrec_ticks() - t0;
+		dt = vrec_ticks() - t0;
+		busy_ticks += dt;
+		if (krc_on)
+			krc_rt_event(type, vrec_ticks_us(dt));
 		busy = 0;
 	}
 	if (gpu_up) {	/* Wii U: after ProcUI released the foreground (gxr_final_shutdown) */
 		log_fn("EXIT render thread: gx shutdown");
-		gx_shutdown();
+		gxr_gpu_shutdown();
 		log_fn("EXIT render thread: gx down");
 	}
 	thread_done = 1;
 }
 
 /* the app is leaving (as the Yabause player's present_freeze): the render thread stops drawing and lets the GPU
-   finish (gx_quiesce) while the app still owns it; waits up to a second for that */
+   finish (gxr_gpu_quiesce) while the app still owns it; waits up to a second for that */
 void gxr_freeze(void)
 {
 	int i;
@@ -726,6 +755,11 @@ void gxr_bench_report(const char *label, int frame)
 	     (unsigned long long)seen[VREC_COMPOSE], composed, skipped, shots, vrec_ticks_us(busy_ticks) / 1000.0,
 	     composed ? vrec_ticks_us(compose_ticks) / 1000.0 / composed : 0.0,
 	     composed ? vrec_ticks_us(present_ticks) / 1000.0 / composed : 0.0, vrec_used() / 1024.0);
+	{	/* frame pacing (gxr_present.h): read here on the emulation thread, counters only */
+		char pl[300];
+		gxr_present_report(pl, sizeof(pl));
+		glog("GXR %s f=%d present %s", label, frame, pl);
+	}
 	if (opt_gpu_ts)
 		ts_report_frame = frame;
 	if (cost_n)

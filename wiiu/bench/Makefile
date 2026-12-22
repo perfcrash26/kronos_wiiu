@@ -23,10 +23,12 @@ BENCH_SRC := kronos_bench.c bench_opts.c bench_frontend.c bench_stats.c bench_re
 WIIU_SRC := $(BENCH_SRC) bench_wiiu.c bench_prof.c ../common/audio_ax.c ../common/fsraw_wiiu.c \
             ../common/log_wiiu.c ../common/pads_wiiu.c ../common/codegen_wiiu.c
 
-# GX2=1: the core has the GX2 renderer (wiiu/kronos.mk): CafeGLSL on the Wii U, EGL + desktop GL on Linux
+# GX2=1: the core has the GX2 renderer (wiiu/kronos.mk) on gxcore: GXCORE_A = its library (wiiu/build-core.sh builds it:
+# gxcore_wiiu_m1.a with the run-time shader compiler, so CafeGLSL links too; gxcore_x86.a = the GL twin, EGL + GL)
 CAFEGLSL ?= /opt/cafeglsl
-GX2_LIBS_LINUX := $(if $(filter 1,$(GX2)),-lEGL -lGL)
-GX2_LIBS_WIIU  := $(if $(filter 1,$(GX2)),$(CAFEGLSL)/lib/libcafeglsl.a -lstdc++)
+GXCORE_A ?=
+GX2_LIBS_LINUX := $(if $(filter 1,$(GX2)),$(GXCORE_A) -lEGL -lGL)
+GX2_LIBS_WIIU  := $(if $(filter 1,$(GX2)),$(GXCORE_A) $(CAFEGLSL)/lib/libcafeglsl.a -lstdc++)
 
 .PHONY: linux wiiu
 

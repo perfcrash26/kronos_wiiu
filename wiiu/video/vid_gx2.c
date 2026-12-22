@@ -17,6 +17,7 @@
 
 #include "vdp_rec.h"
 #include "gxr.h"
+#include "krcensus.h"	/* the graphics census (bench census=1): counts only */
 
 #define RING_BYTES (4u << 20)
 
@@ -214,6 +215,11 @@ static void snap_regs(struct vrec_vdp1_regs *r, const Vdp1 *regs)
 static void record_cmd(int kind, vdp1cmd_struct *cmd, Vdp1 *regs)
 {
    struct vrec_vdp1_cmd_ev *e;
+   if (krc_on) {
+      uint32_t d1[4], d2[8];
+      vrec_dirty_bits(d1, d2);
+      krc_vdp1_cmd(kind, cmd, regs->systemclipX2, regs->systemclipY2, Vdp1Regs->TVMR & 1, d1, d2);
+   }
    vrec_cost_enter();
    vrec_vdp1_flush_pages();
    e = (struct vrec_vdp1_cmd_ev *)vrec_begin(VREC_VDP1_CMD, (uint16_t)kind, sizeof(*e));
@@ -241,6 +247,8 @@ static void record_regs(enum vrec_type t, int kind, const Vdp1 *regs)
    vrec_cost_enter();
    vrec_put(t, (uint16_t)kind, &r, sizeof(r));
    vrec_cost_leave();
+   if (krc_on)
+      krc_vdp1_state();
 }
 
 /* The VDP1 clipping and local-coordinate commands are emulation state kept by the renderer (VIDCSVdp1UserClipping,
@@ -299,6 +307,8 @@ static int gx2_erasewrite(int id)
       e.ewrr = Vdp1Regs->EWRR;
       e.tvmr = Vdp1Regs->TVMR;
       e.cycles = (u32)cycles;
+      if (krc_on)
+         krc_vdp1_erase();
       vrec_cost_enter();
       vrec_put(VREC_VDP1_ERASE, 0, &e, sizeof(e));
       vrec_cost_leave();
@@ -323,6 +333,8 @@ static void gx2_framechange(void)
    vrec_cost_enter();
    vrec_put(VREC_VDP1_SWAP, 0, sw, sizeof(sw));
    vrec_cost_leave();
+   if (krc_on)
+      krc_vdp1_swap();
 }
 
 static void record_list(enum vrec_type t)
@@ -333,6 +345,14 @@ static void record_list(enum vrec_type t)
    l.tvmr = Vdp1Regs->TVMR;
    l.fbcr = Vdp1Regs->FBCR;
    l.ptmr = Vdp1Regs->PTMR;
+   if (krc_on) {
+      uint32_t d1[4], d2[8];
+      vrec_dirty_bits(d1, d2);
+      if (t == VREC_VDP1_LIST_BEGIN)
+         krc_list_begin(l.tvmr, l.fbcr, d1);
+      else
+         krc_list_end();
+   }
    vrec_cost_enter();
    if (t == VREC_VDP1_LIST_BEGIN)
       vrec_vdp1_flush_pages();
@@ -345,11 +365,12 @@ static void gx2_end_render(void) { record_list(VREC_VDP1_LIST_END); }
 
 static int gx2_vdp2reset(void) { return 0; }
 
-/* VBlank-in: the frame's VDP2 state (dirty VRAM pages, per-line registers, colour-RAM line map, cell scroll) */
+/* VBlank-in: the frame's VDP2 state (dirty VRAM pages, per-line registers, colour-RAM line map); the vertical cell
+   scroll table is not captured: vdp2_nbg reads it from the VRAM copy */
 static void gx2_vdp2draw(void)
 {
    struct vrec_vdp2_frame *f;
-   u32 lines = (u32)yabsys.VBlankLineCount, i, cells = 0, size;
+   u32 lines = (u32)yabsys.VBlankLineCount, i, size;
    u8 *p;
    if (lines > 270)
       lines = 270;
@@ -366,14 +387,11 @@ static void gx2_vdp2draw(void)
          vrec_commit();
       }
    }
-   for (i = 0; i < lines; i++)
-      if (Vdp2Lines[i].SCRCTL & 0x0101)
-         cells = 1;
-   size = sizeof(*f) + lines * sizeof(Vdp2) + lines * 4 + (cells ? lines * sizeof(struct CellScrollData) : 0);
+   size = sizeof(*f) + lines * sizeof(Vdp2) + lines * 4;
    f = (struct vrec_vdp2_frame *)vrec_begin(VREC_VDP2_FRAME, 0, size);
    if (f) {
       f->lines = lines;
-      f->flags = ((Vdp2Regs->TVMD & 0x8000) ? VREC_F2_DISPLAY_ON : 0) | (cells ? VREC_F2_CELLSCROLL : 0);
+      f->flags = (Vdp2Regs->TVMD & 0x8000) ? VREC_F2_DISPLAY_ON : 0;
       f->vdp2_size = sizeof(Vdp2);
       f->is_pal = (u32)yabsys.IsPal;
       p = (u8 *)(f + 1);
@@ -381,13 +399,12 @@ static void gx2_vdp2draw(void)
       p += lines * sizeof(Vdp2);
       for (i = 0; i < lines; i++)
          ((int32_t *)p)[i] = _Ygl->colorRamIndexFull[i];
-      p += lines * 4;
-      if (cells)
-         memcpy(p, cell_scroll_data, lines * sizeof(struct CellScrollData));
       vrec_commit();
       vdp2_seq++;
    }
    vrec_cost_leave();
+   if (krc_on)
+      krc_vdp2_frame(Vdp2Lines, lines, Vdp2Regs->TVMD);
    compose_pending = 1;
 }
 

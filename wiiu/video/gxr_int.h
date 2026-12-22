@@ -6,7 +6,7 @@
 #include <stdint.h>
 #include "core.h"
 #include "vdp2.h"
-#include "gx.h"
+#include "gxcore/gx.h"
 
 /* VDP2 as the render side knows it (gxr_replay.c) */
 extern uint8_t gxr_vram[0x100000];		/* VDP2 RAM shadow, Saturn byte order */
@@ -33,7 +33,7 @@ void gxr_vdp1_cmd(int kind, const void *ev, uint32_t size);	/* VREC_VDP1_CMD (st
 void gxr_vdp1_erase(const struct vrec_vdp1_erase *e);
 void gxr_vdp1_fb_cpu(const uint32_t *payload);	/* VREC_VDP1_FB_CPU */
 void gxr_vdp1_flush(void);			/* draws the commands still batched (before anything reads a framebuffer) */
-gx_tex *gxr_vdp1_fb(unsigned frame);
+gxc_tex *gxr_vdp1_fb(unsigned frame);
 unsigned gxr_vdp1_check_ram(int *first, char *detail, unsigned dsize);	/* GPU copy of VDP1 RAM vs the shadow: differing pages */
 struct gxr_vdp1_stats {
 	uint64_t cmds, draws, copies, endtabs, skipped, ticks;	/* since start; ticks = render-thread time in gxr_vdp1 */
@@ -45,9 +45,7 @@ extern int gxr_gpu_up;				/* gxr_replay.c: the GPU side exists (present=1) */
 /* gxr_vdp2.c */
 int gxr_vdp2_init(void);			/* programs and GPU copies; 0 on failure */
 /* a 4 KB row (Saturn byte order) into row `row` of a 1024-texel-wide RGBA8 target, by a draw */
-void gxr_upload_row(gx_tex *t, unsigned row, const uint8_t *d);
-extern int gxr_dbg_nbg;				/* debug: NBG pass output selector */
-extern int gxr_dbg_cmp;				/* debug: compose stage output */
+void gxr_upload_row(gxc_tex *t, unsigned row, const uint8_t *d);
 void gxr_vdp2_dump_layers(const char *dir, const char *label, unsigned frame);	/* debug: layer textures as PPMs */
 /* VDP2 RAM pages (Saturn byte order) into the GPU copy, by draws (design 1.3: GPU-ordered uploads) */
 void gxr_vdp2_vram_page(unsigned page, const uint8_t *data);
@@ -100,7 +98,7 @@ struct gxr_frame_info {			/* what compose found, for the PICTURE line and the fr
 
 /* compose the frame into `out` (w x h, `rep` output rows per register line). model=1: the Kronos-GL model picture
  * (its known quirks), for the oracle comparison only. */
-void gxr_vdp2_compose(gx_tex *out, unsigned w, unsigned h, unsigned rep, int display_on, int model,
-		      gx_tex *vdp1fb, struct gxr_frame_info *fi);
+void gxr_vdp2_compose(gxc_tex *out, unsigned w, unsigned h, unsigned rep, int display_on, int model,
+		      gxc_tex *vdp1fb, struct gxr_frame_info *fi);
 
 #endif

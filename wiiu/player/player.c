@@ -73,9 +73,8 @@
 extern uint32_t YabauseGetFrameCount(void);
 #include "ui/ui.h"
 
-/* the GX2 renderer (wiiu/video): leaving (gxr_replay.c) and the SD shader cache (gx/gx.h) */
+/* the GX2 renderer (wiiu/video): leaving (gxr_replay.c) */
 extern void gxr_freeze(void);
-extern void gx_shader_cache_dir(const char *dir);
 
 static void core_log(enum retro_log_level level, const char *fmt, ...)
 {
@@ -1375,7 +1374,6 @@ int main(int argc, char **argv)
 	OSEnableHomeButtonMenu(FALSE);
 	/* the GX2 renderer's thread, up before any game: the menus need a screen */
 	gxr_set_log(gxr_line);
-	gx_shader_cache_dir(HOME_DIR "/shaders");
 	gxr_bench_options(1, 0, NULL, "player");
 	render_ok = gxr_start();
 	blog("render thread %s", render_ok ? "started" : "FAILED");

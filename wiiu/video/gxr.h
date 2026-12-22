@@ -19,7 +19,10 @@ void gxr_drain(void);		/* waits until the render thread has consumed everything 
 void gxr_bench_options(int present, int shot_every, const char *shot_dir, const char *label);
 void gxr_bench_shot_from(int frame);	/* no pictures before that frame tag (after gxr_bench_options) */
 void gxr_bench_gpu_ts(int on);		/* GPU timestamps: a "GPU" line with every report (GX2 only) */
-void gxr_bench_gx_invalidate(int mode);	/* gx_set_tex_invalidate (GX2): Cemu stale-copy experiment */
+void gxr_bench_gx_invalidate(int mode);	/* gxinv=: debug switches (gxr_gpu.h gxr_dbg_set) */
+void gxr_bench_present_mode(int mode);	/* pres=: frame pacing (gxr_present.h GXR_PRES_*), before the game loads */
+void gxr_bench_present_tv(int tv);	/* tv=: TV picture size (gxr_present.h gxr_present_tv), before the game loads */
+void gxr_bench_shaders_from_text(int on);	/* shsrc=1: compile the GLSL text, not the .gsh (diag builds) */
 void gxr_bench_frame(uint32_t frame);	/* before each retro_run: frame tag (1-based, = refrun's shot numbers) */
 void gxr_bench_after_loadstate(void);	/* VDP RAM was replaced behind the recorder's back */
 void gxr_bench_report(const char *label, int frame);	/* VREC / GXR statistics lines through the log */

@@ -36,8 +36,11 @@ PPC_CFLAGS := -O2 -g -Wall $(PPC_ARCH) -D__WIIU__ -D__WUT__ -D__wiiu__ -DWIIU -D
 SRC := player.c player_menu.c cart_db.c ui/ui.c ../common/audio_ax.c ../common/fsraw_wiiu.c $(LOG_SRC) \
        ../common/pads_wiiu.c ../common/codegen_wiiu.c
 
-# the core is built with the GX2 renderer (GX2=1): CafeGLSL links in
+# the core is built with the GX2 renderer (GX2=1) on gxcore: GXCORE_A = its library (wiiu/build-core.sh). The diag
+# build's gxcore has the run-time shader compiler (CafeGLSL links in); the release build's has not: offline .gsh only.
 CAFEGLSL ?= /opt/cafeglsl
+GXCORE_A ?=
+GX_LIBS  := $(GXCORE_A) $(if $(filter 1,$(KR_RELEASE)),,$(CAFEGLSL)/lib/libcafeglsl.a)
 
 .PHONY: wiiu release
 
@@ -50,7 +53,7 @@ wiiu:
 	    $(PPC_CC) $(PPC_CFLAGS) $(DEFS) $(INCLUDES) -c $$f -o $(OUT)/obj/$$(basename $${f%.c}).o || exit 1; done
 	$(PPC_CXX) $(PPC_ARCH) -g -specs=$(WUT_ROOT)/share/wut.specs -L$(WUT_ROOT)/lib -Wl,-Map,$(OUT)/$(NAME).map \
 	    -Wl,--gc-sections -Wl,--wrap=__wut_fsa_read,--wrap=__wut_fsa_seek \
-	    $(OUT)/obj/*.o -Wl,--start-group $(CORE_A) $(CAFEGLSL)/lib/libcafeglsl.a -lstdc++ -Wl,--end-group -lwut -lm \
+	    $(OUT)/obj/*.o -Wl,--start-group $(CORE_A) $(GX_LIBS) -lstdc++ -Wl,--end-group -lwut -lm \
 	    -o $(OUT)/$(NAME).elf
 	elf2rpl $(OUT)/$(NAME).elf $(OUT)/$(NAME).rpx
 	mkdir -p $(OUT)/art && python3 ../art/make_art.py $(OUT)/art "$(BUILD_ID)" "KRONOS"

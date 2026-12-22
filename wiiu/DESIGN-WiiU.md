@@ -23,7 +23,8 @@ where safe, and moves sound and drawing to the other cores.
 | SCU | DSP idle loop skipped; contiguous DMA copied in one go |
 | Sound | the CPU waits for the sound frame at its first sound access only |
 | Renderer | VDP command stream drawn by GX2 on core 0; matches Kronos's OpenGL renderer |
-| Shaders | compiled on the console by CafeGLSL, cached on the card |
+| Shaders | compiled offline to .gsh (`video/shaders/build-gsh.sh`); diag builds can compile the GLSL on the console |
+| GPU layer | gxcore (gxlab `lib`, copied into `gxcore/` at the commit in `gxcore.pin`); `video/gxr_gpu.c` adapts it, `video/gxr_present.c` paces frames |
 
 ## Where the time goes
 

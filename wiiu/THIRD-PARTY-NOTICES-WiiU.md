@@ -2,7 +2,7 @@
 
 Kronos and this port are free software under the GNU General Public License, version 2 or (at your option) any
 later version: `yabause/COPYING`. The player app (`kronos_player.wuhb`) contains or links the parts below.
-`wiiu/bench`, `wiiu/tools` and the x86 test mirror (`wiiu/video/gx/gx_gl.c`) are not part of the app.
+`wiiu/bench`, `wiiu/tools` are not part of the app.
 
 `wiiu/make-notices.sh` (run by the player's Makefile, see [BUILDING-WiiU.md](BUILDING-WiiU.md)) collects the licence
 texts below into `THIRD-PARTY-NOTICES.txt` and copies Kronos's licence as `COPYING.txt`; both are bundled inside
@@ -22,11 +22,12 @@ own folders are kept in `wiiu/licenses/`.
 | zlib 1.2.11 | `yabause/src/tools/libchdr/deps/zlib-1.2.11/` | Jean-loup Gailly, Mark Adler | zlib | `zlib.h` |
 | SH-2 block cache, PowerPC recompiler, span scheduler | `wiiu/sh2_ppc/`, `wiiu/sched/` | this port | GPL-2.0-or-later | `yabause/COPYING` |
 | PowerPC instruction emitters | `wiiu/sh2_ppc/ppcemit/` | nullDC4Wii / nulldc_wiiu `emitter/PPCEmit` (BenoitAdam94 and the nullDC authors) | MIT | `ppcemit/LICENSE.nulldc` |
+| gxcore (GX2 helper library) | `wiiu/gxcore/` | the port authors' gxlab library (branch `lib`, commit in `wiiu/gxcore.pin`), copied unchanged | GPL-2.0-or-later | `yabause/COPYING` |
 | Wii U frontend, GX2 renderer, player | `wiiu/` | this port (from the authors' Yabause, PCSX ReARMed and Citra Wii U ports) | GPL-2.0-or-later | `yabause/COPYING` |
 | RAM cartridge game list | `wiiu/player/cart_db.c` | from Kronos's game database (`yabause/src/utils/src/db.c`) | GPL-2.0-or-later | `yabause/COPYING` |
 | Roboto font (bitmap rendering) | `wiiu/player/ui/font_roboto.h` | Google (Christian Robertson) | SIL Open Font License 1.1 | `wiiu/licenses/Roboto-OFL.txt` |
 | Kronos logo (menu art) | `wiiu/art/kronos-logo.png` (from `yabause/src/port/logo.svg`) | the Yabause / Kronos teams | as Kronos | `yabause/COPYING` |
-| CafeGLSL (GLSL to GX2 shader compiler, linked) | release v1.0.0-rc1, <https://github.com/Exzap/CafeGLSL>, downloaded and checked by `wiiu/Dockerfile` (see [BUILDING-WiiU.md](BUILDING-WiiU.md)) | Exzap's CafeGLSL, a fork of Mesa | MIT for CafeGLSL's additions; Mesa's licences (mostly MIT, <https://docs.mesa3d.org/license.html>) for Mesa's code | `wiiu/licenses/CafeGLSL-LICENSE.txt`, see below |
+| CafeGLSL (GLSL to GX2 shader compiler; linked in diag builds only, release builds load precompiled shaders) | release v1.0.0-rc1, <https://github.com/Exzap/CafeGLSL>, downloaded and checked by `wiiu/Dockerfile` (see [BUILDING-WiiU.md](BUILDING-WiiU.md)) | Exzap's CafeGLSL, a fork of Mesa | MIT for CafeGLSL's additions; Mesa's licences (mostly MIT, <https://docs.mesa3d.org/license.html>) for Mesa's code | `wiiu/licenses/CafeGLSL-LICENSE.txt`, see below |
 | wut | linked library | the wut team, <https://github.com/devkitPro/wut> | zlib | `wiiu/licenses/wut-LICENSE.txt` |
 | devkitPPC runtime (newlib, libgcc, libstdc++) | linked library | devkitPro, Red Hat and contributors, the GNU project | newlib BSD-style licences; GPL-3.0-or-later with the GCC Runtime Library Exception | (named here) |
 

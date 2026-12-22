@@ -1,7 +1,6 @@
 /* SPDX-License-Identifier: GPL-2.0-or-later (Wii U port of Kronos; see yabause/COPYING) */
-/* gxr_vdp2_shaders.h: the GLSL sources of the VDP2 passes (upload, NBG / RBG layers, compose), for gxr_vdp2.c only:
- * it includes this once and builds the programs in gxr_vdp2_init. Compiled on the console by CafeGLSL, on x86 by
- * Mesa (the GL mirror). */
+/* gxr_vdp2_shaders.h: the GLSL sources of the VDP2 passes (upload, NBG / RBG layers, compose), for gxr_shaders.c only
+ * (the program table: offline .gsh on the Wii U, the same text on the x86 GL twin). */
 #ifndef GXR_VDP2_SHADERS_H
 #define GXR_VDP2_SHADERS_H
 

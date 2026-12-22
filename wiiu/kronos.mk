@@ -45,21 +45,21 @@ ifeq ($(GX2),1)
 	FLAGS += -DKRONOS_GX2
 	INCLUDE_DIRS += $(WIIU_DIR)/video
 	SOURCES_C += $(WIIU_DIR)/video/vid_gx2.c $(WIIU_DIR)/video/vdp_rec.c $(WIIU_DIR)/video/gxr_replay.c \
-		     $(WIIU_DIR)/video/gxr_vdp2.c $(WIIU_DIR)/video/gxr_vdp1.c
-	# the thin GPU layer: GX2 + CafeGLSL on the Wii U (CAFEGLSL = its wiiu-ppc install; the frontend links
-	# libcafeglsl.a), desktop GL on x86 (the test mirror; the frontend links -lEGL -lGL)
-	INCLUDE_DIRS += $(WIIU_DIR)/video/gx
-	SOURCES_C += $(WIIU_DIR)/video/gx/gx_common.c
+		     $(WIIU_DIR)/video/gxr_vdp2.c $(WIIU_DIR)/video/gxr_vdp1.c $(WIIU_DIR)/video/gxr_gpu.c \
+		     $(WIIU_DIR)/video/gxr_present.c $(WIIU_DIR)/video/gxr_shaders.c
+	# the GPU layer is gxcore (wiiu/gxcore: gxlab branch lib at wiiu/gxcore.pin): its headers here; its library is
+	# built by its own CMake (wiiu/build-core.sh: GX2 on the Wii U, the desktop GL twin on x86) and linked by the
+	# frontends. GXCORE_DIR = its copy (/src/wiiu/gxcore in build-core.sh) or a checkout (mounted at /gxcore).
+	GXCORE_DIR ?= /gxcore
+	INCLUDE_DIRS += $(GXCORE_DIR)/lib/include
 	ifeq ($(platform),wiiu)
-		CAFEGLSL ?= /opt/cafeglsl
-		# CafeGLSLCompiler.h takes wut's GX2 headers only with __WUT__ or __WIIU__ (the core's flags say __wut__)
-		FLAGS += -DGX_BACKEND_GX2 -D__WUT__
-		INCLUDE_DIRS += $(CAFEGLSL)/include
-		SOURCES_C += $(WIIU_DIR)/video/gx/gx_gx2.c $(WIIU_DIR)/video/gx/gx2_shcache.c
+		# the shipped programs: offline .gsh (wiiu/video/shaders/build-gsh.sh)
+		FLAGS += -DGXC_BACKEND_GX2=1 -DGXC_WIIU=1
+		SOURCES_C += $(WIIU_DIR)/video/gxr_gsh.c
 	else
-		FLAGS += -DGX_BACKEND_GL
-		SOURCES_C += $(WIIU_DIR)/video/gx/gx_gl.c
-		LDFLAGS += -lEGL -lGL
+		# the .so links gxcore's GL twin (GXCORE_LIB, wiiu/build/gxcore_x86.a from build-core.sh)
+		FLAGS += -DGXC_BACKEND_GL=1
+		LDFLAGS += $(GXCORE_LIB) -lEGL -lGL
 	endif
 else
 	SOURCES_C += $(WIIU_DIR)/video/vid_null.c
