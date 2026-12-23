@@ -2,10 +2,10 @@
 # wiiu/build-core.sh wiiu GX2=1; outputs in wiiu/build/player.
 #   make wiiu CORE_A=<Wii U core .a> [BUILD_ID=<tag>]   -> $(OUT)/kronos_player.{elf,rpx,wuhb}
 #   make release CORE_A=<core .a built with KR_RELEASE=1>    the same with KR_RELEASE=1
-# Two builds: diag (the default, "Exp2 diag": logging, the measurement built in but off) and release (KR_RELEASE=1,
-# "Exp2": no logging at all, no measurement; its core is built with KR_RELEASE=1 as well, wiiu/kronos.mk).
+# Two builds: diag (the default, "Exp3 diag": logging, the measurement built in but off) and release (KR_RELEASE=1,
+# "Exp3": no logging at all, no measurement; its core is built with KR_RELEASE=1 as well, wiiu/kronos.mk).
 # The launcher's title note reads "<RELEASE> <commit>".
-# The tile and short name are "Kronos <RELEASE>"; a test kit (BUILD_ID given) shows only BUILD_ID, its file name (krilp). The licence
+# The tile and short name are "Kronos <RELEASE>" (Kronos Exp3, Kronos Exp3 diag: both fit on one card, as Azahar's); a test kit (BUILD_ID given) shows only BUILD_ID, its file name (krilp). The licence
 # texts (wiiu/make-notices.sh: COPYING.txt, THIRD-PARTY-NOTICES.txt) go into the .wuhb's content folder, from $(OUT)/content.
 ROOT     := ../..
 LRC      := $(ROOT)/yabause/src/libretro/libretro-common
@@ -18,10 +18,10 @@ INCLUDES := -I$(LRC)/include -I. -I../common -I../include -I../sh2_ppc -I../sche
 COMMIT   ?= unknown
 KR_RELEASE ?= 0
 ifeq ($(KR_RELEASE),1)
-RELEASE  ?= Exp2
+RELEASE  ?= Exp3
 LOG_SRC  :=
 else
-RELEASE  ?= Exp2 diag
+RELEASE  ?= Exp3 diag
 LOG_SRC  := ../common/log_wiiu.c
 endif
 KR_MEASURE := $(if $(filter 1,$(KR_RELEASE)),0,1)

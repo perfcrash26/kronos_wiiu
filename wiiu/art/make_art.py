@@ -3,7 +3,7 @@
 # to -60 -30 330 357, because the A4 page cuts off the ring's left end, then cropped to 512x512).
 #   make_art.py <out-dir> [build-tag] [release]
 #       icon.png (128x128), tv.png (1280x720), drc.png (854x480). A build tag is drawn on the icon and after the
-#       release ("Exp2", "Exp2 diag") on the splash.
+#       release ("Exp3", "Exp3 diag") on the splash.
 #   make_art.py --logo-h <file.h> [size]
 #       the logo for the player's own splash (wiiu/player/splash.c): size x size RGBA bytes (default 150) as a C
 #       header, wiiu/player/ui/kronos_logo.h (checked in; the same Pillow version writes the same bytes).
@@ -57,7 +57,7 @@ if sys.argv[1] == '--logo-h':
     sys.exit(0)
 out = sys.argv[1]
 tag = sys.argv[2] if len(sys.argv) > 2 else ''
-release = sys.argv[3] if len(sys.argv) > 3 else 'Exp2'
+release = sys.argv[3] if len(sys.argv) > 3 else 'Exp3'
 icon = Image.new('RGB', (128, 128), (255, 255, 255))
 place(icon, 120 if not tag else 102, 64, 64 if not tag else 52)
 if tag:

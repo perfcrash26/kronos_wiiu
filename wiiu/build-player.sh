@@ -1,7 +1,7 @@
 #!/bin/sh
 # Wii U port of Kronos: build the player (wiiu/player) in Docker (from the repo root), after
-#   wiiu/build-core.sh wiiu GX2=1               then  wiiu/build-player.sh [make args]               (diag, "Exp2 diag")
-#   wiiu/build-core.sh wiiu GX2=1 KR_RELEASE=1  then  wiiu/build-player.sh KR_RELEASE=1 [make args]  (release, "Exp2")
+#   wiiu/build-core.sh wiiu GX2=1               then  wiiu/build-player.sh [make args]               (diag, "Exp3 diag")
+#   wiiu/build-core.sh wiiu GX2=1 KR_RELEASE=1  then  wiiu/build-player.sh KR_RELEASE=1 [make args]  (release, "Exp3")
 #   -> wiiu/build/player/kronos_player.{elf,rpx,wuhb}
 # The diag player logs and has the measurement built in (off); the release player logs nothing and has no measurement
 # (wiiu/player/Makefile). The core comes from wiiu/build/kronos_core_wiiu_m1.a (diag) or _m0.a (release).
