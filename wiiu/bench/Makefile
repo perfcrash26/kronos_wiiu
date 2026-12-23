@@ -46,6 +46,6 @@ wiiu:
 	    $(OUT)/obj/*.o -Wl,--start-group $(CORE_A) $(GX2_LIBS_WIIU) -Wl,--end-group -lwut -lm -o $(OUT)/$(NAME).elf
 	elf2rpl $(OUT)/$(NAME).elf $(OUT)/$(NAME).rpx
 	mkdir -p $(OUT)/art && python3 ../art/make_art.py $(OUT)/art $(BUILD_ID) "KRONOS BENCH"
-	wuhbtool $(OUT)/$(NAME).rpx $(OUT)/$(NAME).wuhb --name="$(NAME) $(BUILD_ID)" --short-name="$(NAME)" \
+	wuhbtool $(OUT)/$(NAME).rpx $(OUT)/$(NAME).wuhb --name="$(NAME)" --short-name="$(NAME)" \
 	    --author="Kronos Wii U port" --icon=$(OUT)/art/icon.png --tv-image=$(OUT)/art/tv.png \
 	    --drc-image=$(OUT)/art/drc.png $(if $(CONTENT),--content=$(CONTENT))

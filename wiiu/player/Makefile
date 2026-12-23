@@ -5,13 +5,14 @@
 # Two builds: diag (the default, "Exp2 diag": logging, the measurement built in but off) and release (KR_RELEASE=1,
 # "Exp2": no logging at all, no measurement; its core is built with KR_RELEASE=1 as well, wiiu/kronos.mk).
 # The launcher's title note reads "<RELEASE> <commit>".
-# The tile and short name are "Kronos <RELEASE>" (Kronos Exp2, Kronos Exp2 diag), with " <BUILD_ID>" after it in kits. The licence
+# The tile and short name are "Kronos <RELEASE>"; a test kit (BUILD_ID given) shows only BUILD_ID, its file name (krilp). The licence
 # texts (wiiu/make-notices.sh: COPYING.txt, THIRD-PARTY-NOTICES.txt) go into the .wuhb's content folder, from $(OUT)/content.
 ROOT     := ../..
 LRC      := $(ROOT)/yabause/src/libretro/libretro-common
 OUT      ?= $(ROOT)/wiiu/build/player
 BUILD_ID ?=
-TILE      = Kronos $(RELEASE)$(if $(strip $(BUILD_ID)), $(BUILD_ID))
+TILE      = $(if $(strip $(BUILD_ID)),$(strip $(BUILD_ID)),Kronos $(RELEASE))
+SHORT     = $(TILE)
 NAME     ?= kronos_player
 INCLUDES := -I$(LRC)/include -I. -I../common -I../include -I../sh2_ppc -I../sched -I../video
 COMMIT   ?= unknown
@@ -58,6 +59,6 @@ wiiu:
 	elf2rpl $(OUT)/$(NAME).elf $(OUT)/$(NAME).rpx
 	mkdir -p $(OUT)/art && python3 ../art/make_art.py $(OUT)/art "$(BUILD_ID)" "$(RELEASE)"
 	rm -rf $(OUT)/content && sh ../make-notices.sh $(OUT)/content
-	wuhbtool $(OUT)/$(NAME).rpx $(OUT)/$(NAME).wuhb --name="$(TILE)" --short-name="$(TILE)" \
+	wuhbtool $(OUT)/$(NAME).rpx $(OUT)/$(NAME).wuhb --name="$(TILE)" --short-name="$(SHORT)" \
 	    --author="Kronos Wii U port" --icon=$(OUT)/art/icon.png --tv-image=$(OUT)/art/tv.png \
 	    --drc-image=$(OUT)/art/drc.png --content=$(OUT)/content

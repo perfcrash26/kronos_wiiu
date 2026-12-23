@@ -114,6 +114,8 @@ $(OUT)/cov/krppc_unit_cov: core $(OBJ) $(COV_OBJ)
 WUT_ROOT ?= /opt/devkitpro/wut
 CORE_A_WIIU ?=
 LABEL ?= $(BUILD_ID)
+# test kit: tile = its file name (krsru); dev = krppcu
+TNAME  = $(if $(filter-out dev,$(strip $(LABEL))),$(strip $(LABEL)),krppcu)
 WOUT := $(OUT)/wiiu
 PPC_CC   := $(DEVKITPPC)/bin/powerpc-eabi-gcc
 PPC_CXX  := $(DEVKITPPC)/bin/powerpc-eabi-g++
@@ -157,7 +159,7 @@ $(WOUT)/krppcu.wuhb: $(WOBJ) $(CORE_A_WIIU)
 	    -o $(WOUT)/krppcu.elf
 	elf2rpl $(WOUT)/krppcu.elf $(WOUT)/krppcu.rpx
 	mkdir -p $(WOUT)/art && python3 $(W)/art/make_art.py $(WOUT)/art "$(LABEL)" "KRPPCU"
-	wuhbtool $(WOUT)/krppcu.rpx $@ --name="krppcu $(LABEL)" --short-name="krppcu" --author="Kronos Wii U port" \
+	wuhbtool $(WOUT)/krppcu.rpx $@ --name="$(TNAME)" --short-name="$(TNAME)" --author="Kronos Wii U port" \
 	    --icon=$(WOUT)/art/icon.png --tv-image=$(WOUT)/art/tv.png --drc-image=$(WOUT)/art/drc.png
 
 clean:
