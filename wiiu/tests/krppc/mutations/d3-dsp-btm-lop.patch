@@ -1,0 +1,13 @@
+# krppc-mutation: SCU DSP fast run: BTM does not count LOP down | expect: D1a,D1c
+diff --git a/yabause/src/sys/scu/src/scu.c b/yabause/src/sys/scu/src/scu.c
+--- a/yabause/src/sys/scu/src/scu.c
++++ b/yabause/src/sys/scu/src/scu.c
+@@ -2146,7 +2146,7 @@
+             if (d->LOP != 0) {
+                d->jmpaddr = (ins & 0x8000000) ? d->PC : d->TOP;
+                d->delayed = 0;
+-               d->LOP--;
++               (void)0;
+             }
+             break;
+          case 0x0F: /* END / ENDI */

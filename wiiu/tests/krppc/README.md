@@ -29,7 +29,9 @@ it becomes a `.patch` in the commit of that code (F4L's, f4l1-f4l7).
 
 F4L key (`krppcu.h`): `-k f4l=0|1` runs only that half of F4Lb-F4Lf, F5r poll / ftcsr and of `-g` (default both), and sets
 `krppc_poll_loops` for every other case. F5 key: `-k f5=0|1` sets `krblk_revive` for every case and `-g` (default 1, as
-the core; `-f5` = `-k f5=1`); F5w, F5r and H13 set it themselves (`-k f4l=0`: F5 alone; `-k f4l=0 -k f5=0`: neither). Without F4L's code
+the core; `-f5` = `-k f5=1`); F5w, F5r and H13 set it themselves (`-k f4l=0`: F5 alone; `-k f4l=0 -k f5=0`: neither). SCU DSP key:
+`-k scudsp=0|1` sets `kr_scu_dsp` (the fast run, ScuDspExecFast) for every case and `-g` (default 1, as the core); D1a-D1c
+run both interpreters themselves whatever the key. Without F4L's code
 (`krppc_poll_loops`, `krppc_poll_closed`, `krppc_poll_limited`: weak references until it exists) only f4l=0 runs (note
 `f4l1=no_F4L_yet`; `-k f4l=1` skips with "no F4L yet"). With it, an f4l=1 run that takes no closed form fails, so the cases
 cannot pass on a closed form that never runs; f4l=0 must take none.
@@ -43,7 +45,7 @@ Gates of a recompiler change (all on the same commit; krppc-all.sh covers the fi
 
 | Gate | Command |
 |---|---|
-| unit, linked and unlinked, every F4L / F5 key | `krppc-unit.sh run [-k f5=0] [-k f4l=0]`, the same with `KRPPCU_BIN=krppc_unit_nolink` |
+| unit, linked and unlinked, every F4L / F5 / scudsp key | `krppc-unit.sh run [-k f5=0] [-k f4l=0] [-k scudsp=0]`, the same with `KRPPCU_BIN=krppc_unit_nolink` |
 | coverage, 0 unreached (H15) | `krppc-coverage.sh` |
 | planted faults, all caught (H10) | `KRPPCU_MUT_FAST=1 krppc-mutate.sh` |
 | codegen golden, word for word, 4 key sets (H13) | `KRCG_KEYS=<keys> KRCG_GOLD=<h13_games*.txt> krppc-codegen-golden.sh <bench>` |
@@ -135,7 +137,7 @@ Skipped there: U8 (binutils). Not in its order: U0r, H13, H4f, F4e (x86 only). U
 | sd:/wiiu/krppcu/ | effect |
 |---|---|
 | `cases.txt` | case ids (commas, spaces or lines, `#` comments): only these, in this order |
-| `opts.txt` | `cases=` (cases.txt wins), `seeds=` / `scale=` (all cases at those sizes, profile off), `profile=0\|1`, `selftest=stall\|crash` (the watchdog / crash lines, before the cases), `f5=0\|1`, `f4l=0\|1` (as x86 `-k`) |
+| `opts.txt` | `cases=` (cases.txt wins), `seeds=` / `scale=` (all cases at those sizes, profile off), `profile=0\|1`, `selftest=stall\|crash` (the watchdog / crash lines, before the cases), `f5=0\|1`, `f4l=0\|1`, `scudsp=0\|1` (as x86 `-k`) |
 
 Console profile (default there; x86 `-c` runs the same sizes in the simulator): F2d first (the condition-register
 instructions on the CPU itself), the cases no console has run yet (F2-F5, H4c-e, H14, H6a, P2), then U1c, U6b-e, U7 and the
@@ -174,6 +176,7 @@ case only the table entries a run can have written go back to decode (`krppcu_co
 | U5b | 1 seed, div 3 | 8 loops, flag cleared and plain alternating |
 | U5c | 1 seed | every form, once |
 | U6a / U6b-d / U6e | 1 seed, div 6 / 3 / 4 | every scenario (writer x target x size x High / Low): 1 / 2 / 2 runs |
+| D1a / D1b / D1c | 1 seed, div 3 / 1 / 4 | 2000 programs; every idle-loop shape; 10 jobs |
 | U7b / U7c, U7d, U7f / U7e | 1 seed, div 1 / 2 / 4 | 16 rings; every area x one / two CPUs; 6 rings; each pool mode once |
 
 ## Output
@@ -270,6 +273,9 @@ KRPPCU summary build=.. cases=.. pass=.. fail=.. skip=.. result=pass|fail
 | U7a | every exit (`krprof.h` KRX_*: test, link, link with dni, htest, pchg, dead, delay fetch / run, rts tail, dyn, last handler) | the exit cause and the whole context |
 | U7b-f | a ring of blocks over every static branch kind: blocks discarded (b), lookups through mirrors (c), the code area full (d), the pool full: 24 / 64 blocks, reuse and eviction on / off (e), flushes while linked (f) | dispatcher-level; the scenario counted (links, unlinks, flushes, pc_mismatch) |
 | U8 | every PowerPC form krppc emits (1879 encodings: operands at their edges, b / bc displacements to their reach, li32, lis_addr, jmp_abs, bc_fwd + patch) | `powerpc-eabi-as` makes the same word; `powerpc-eabi-objdump` prints the expected text / displacement |
+| D1a | the SCU DSP fast run (scu.c ScuDspExecFast, scudsp=1, the default): 6000 random programs and states (every instruction class, DMA on / off, delayed jumps, CT increments, flags), 1-4 calls each | DSP state, SCU registers, the bus and its access log against ScuDspExec |
+| D1b | its idle loop in closed form (NOP / JMP self / NOP from each phase, any count) and near misses (other words, DMA pending, X > 0xFD) | as D1a, and the closed form taken where it applies; ns per idle call, plain vs fast (note; monotonic clock) |
+| D1c | a game-like job (bit work, multiply-accumulate, DMA in / out, outer loop in MD, then idle) in calls of 55 counts | state after every job; ns per count of each run (note; on the console: the sizing of scudsp=1) |
 | H13 | the emitted code itself: stubs, 65536 words alone, 65536 in nine delay slots, 900 programs; the profiler, hotness and ledger hooks on too | hashes per unit against `h13_golden.h` (x86 only) |
 
 H4, U3, U4 and H9 build programs with `krppcu_gen.c`: generated (`krg_generate`, knobs in `krppcu_gen.h`)

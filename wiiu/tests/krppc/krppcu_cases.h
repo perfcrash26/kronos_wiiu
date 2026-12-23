@@ -122,5 +122,9 @@ KRPPC_CASE(U7e, pool_full, 811, 0)
 KRPPC_CASE(U7f, flush_linked, 821, 0)
 /* U8 (case_u8.c): every PowerPC form krppc emits against binutils (as + objdump) */
 KRPPC_CASE(U8, encodings, 831, 0)
+/* D1 (case_dsp.c): the SCU DSP's fast run (scudsp=1) against its plain run: random programs, the idle loop */
+KRPPC_CASE(D1a, scu_dsp_fast, 1401, 0)
+KRPPC_CASE(D1b, scu_dsp_idle, 1402, 0)
+KRPPC_CASE(D1c, scu_dsp_job, 1403, 0)
 /* H13 (case_h13.c): the codegen golden, every emitted image hashed against h13_golden.h */
 KRPPC_CASE(H13, codegen_golden, 1301, 0)

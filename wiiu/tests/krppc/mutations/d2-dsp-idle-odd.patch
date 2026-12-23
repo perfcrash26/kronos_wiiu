@@ -1,0 +1,13 @@
+# krppc-mutation: SCU DSP fast run: idle closed form, odd count leaves the delay flag of a pending jump | expect: D1b
+diff --git a/yabause/src/sys/scu/src/scu.c b/yabause/src/sys/scu/src/scu.c
+--- a/yabause/src/sys/scu/src/scu.c
++++ b/yabause/src/sys/scu/src/scu.c
+@@ -1856,7 +1856,7 @@
+       KRL_TALLY(KRL_C_DSP_IDLE_TURNS, (u32)(c >> 1));
+    d->ALU.all = d->AC.all;
+    if (c & 1) {
+-      if (c > 1)
++      if (c > 3)
+          d->delayed = 1;
+       d->jmpaddr = (s32)0xFFFFFFFF;
+       d->PC = (u8)(x + 1);

@@ -64,6 +64,7 @@ typedef struct {
     int pres_mode;	/* pres=0|1|2: frame pacing (wiiu/video/gxr_present.h: block, replace, drop) */
     int tv_size;	/* tv=0..3: TV picture size (gxcore gxc_present_set_tv: auto, 1080p, 720p, 480p) */
     int scu_idle_on;	/* scuidle=0|1: the SCU DSP idle-loop skip (exact fast path) */
+    int scu_dsp;	/* scudsp=0|1: the SCU DSP's fast run (exact; default 1) */
     int scsp_sync_on;	/* scspsync=0|1: wait for the sound frame at the first sound access */
     int scsp_req_on;	/* scspreq=0|1: the SCU sound-request sites wait only if the sound frame can raise one */
     int shot_ppm;

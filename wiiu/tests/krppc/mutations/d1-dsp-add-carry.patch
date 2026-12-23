@@ -1,0 +1,13 @@
+# krppc-mutation: SCU DSP fast run: ADD carry from bit 31 instead of 32 | expect: D1a
+diff --git a/yabause/src/sys/scu/src/scu.c b/yabause/src/sys/scu/src/scu.c
+--- a/yabause/src/sys/scu/src/scu.c
++++ b/yabause/src/sys/scu/src/scu.c
+@@ -2014,7 +2014,7 @@
+          case 0x4: /* ADD */
+             d->ALU.part.L = (s32)((u32)d->AC.part.L + (u32)d->P.part.L);
+             DSPF_FLAGS(d, d->ALU.part.L == 0, (s32)d->ALU.part.L < 0,
+-                       ((u64)(u32)d->P.part.L + (u64)(u32)d->AC.part.L) & 0x100000000ULL);
++                       ((u64)(u32)d->P.part.L + (u64)(u32)d->AC.part.L) & 0x80000000ULL);
+             break;
+          case 0x5: /* SUB */
+             d->ALU.part.L = (s32)((u32)d->AC.part.L - (u32)d->P.part.L);

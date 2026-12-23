@@ -1792,6 +1792,407 @@ static void ScuDspExec(u32 timing) {
    }
 
 //////////////////////////////////////////////////////////////////////////////
+#ifdef KRONOS_NULLVID
+/* Wii U port: the SCU DSP run with kr_scu_dsp = 1 (krfast.h; key scudsp=). The same machine as ScuDspExec, every
+   effect in the same order (the unit case D1a runs both on the same states and compares); faster:
+   - the idle loop  X: NOP  X+1: JMP X  X+2: NOP  is left in closed form from each of its three positions and with
+     any count left: ScuDspExec skips turns only from X with 3 or more counts left, so each call (thousands a frame)
+     still steps 2-3 of the loop's words one by one, and a call that starts at X+1 or X+2 more;
+   - the CT increments of one step in a local mask, Z/S/C in one store, the registers through one pointer. */
+
+static u32 dspf_mz, dspf_ms, dspf_mc;   /* Z, S, C in ProgControlPort.all (the bitfield order is the target's) */
+u32 kr_scu_dsp_idle_taken;   /* closed forms of the idle loop taken (the unit case checks it) */
+
+static void dspf_masks(void)
+{
+   __typeof__(ScuDsp->ProgControlPort) p;
+   p.all = 0; p.part.Z = 1; dspf_mz = p.all;
+   p.all = 0; p.part.S = 1; dspf_ms = p.all;
+   p.all = 0; p.part.C = 1; dspf_mc = p.all;
+}
+
+#define DSPF_FLAGS(d, z, s, c) ((d)->ProgControlPort.all = ((d)->ProgControlPort.all & ~(dspf_mz | dspf_ms | dspf_mc)) | \
+   ((z) ? dspf_mz : 0) | ((s) ? dspf_ms : 0) | ((c) ? dspf_mc : 0))
+
+/* the idle loop at PC (X), PC - 1 (X + 1) or PC - 2 (X + 2, its jump pending): X <= 0xFD; T0 clear (checked by the
+   caller), no breakpoints. Leaves the state ScuDspExec leaves after *cnt counts and sets *cnt to 0; 0 when PC is not in
+   such a loop. Turn: X 1 count, X + 1 (JMP: jmpaddr = X, delayed = 1) 1 count, X + 2 none (the jump is taken, the
+   clock held). Every step sets ALU = AC. */
+static INLINE int dspf_idle(scudspregs_struct *d, s32 *cnt)
+{
+   const u32 *pr = d->ProgramRam;
+   u32 pc = d->PC, x;
+   s32 c = *cnt;
+   if (d->jmpaddr == (s32)0xFFFFFFFF) {
+      if (pr[pc] == 0) {
+         if (pc > 0xFD || pr[pc + 1] != (0xD0000000u | pc) || pr[pc + 2] != 0)
+            return 0;
+         x = pc;
+      } else {
+         if (pc == 0 || pc > 0xFE || pr[pc] != (0xD0000000u | (pc - 1)) || pr[pc - 1] != 0 || pr[pc + 1] != 0)
+            return 0;
+         x = pc - 1;   /* at X + 1: its JMP, then X + 2 for free */
+         if (--c == 0) {
+            kr_scu_dsp_idle_taken++;
+            d->ALU.all = d->AC.all;
+            d->jmpaddr = x;
+            d->delayed = 1;
+            d->PC = (u8)(x + 2);
+            *cnt = 0;
+            return 1;
+         }
+         d->delayed = 1;
+      }
+   } else {
+      x = (u32)d->jmpaddr;
+      if (d->delayed != 1 || x > 0xFD || pc != x + 2 || pr[pc] != 0 || pr[x] != 0 || pr[x + 1] != (0xD0000000u | x))
+         return 0;
+      /* at X + 2: its NOP, the jump to X, no count */
+   }
+   /* at X with c >= 1 counts: odd c = (c - 1) / 2 turns and X (ends at X + 1); even c = c / 2 - 1 turns, X and X + 1
+      (ends at X + 2, the jump pending) */
+   kr_scu_dsp_idle_taken++;
+   if (krl_on | krprof_on)
+      KRL_TALLY(KRL_C_DSP_IDLE_TURNS, (u32)(c >> 1));
+   d->ALU.all = d->AC.all;
+   if (c & 1) {
+      if (c > 1)
+         d->delayed = 1;
+      d->jmpaddr = (s32)0xFFFFFFFF;
+      d->PC = (u8)(x + 1);
+   } else {
+      d->delayed = 1;
+      d->jmpaddr = x;
+      d->PC = (u8)(x + 2);
+   }
+   *cnt = 0;
+   return 1;
+}
+
+/* readgensrc with the CT increment in *inc (bit n) */
+static INLINE u32 dspf_src(scudspregs_struct *d, u32 num, u32 *inc)
+{
+   if (num <= 7) {
+      *inc |= ((num >> 2) & 1) << (num & 3);
+      if (d->dsp_dma_wait > 0) {
+         d->dsp_dma_wait = 0;
+         step_dsp_dma(d);
+      }
+      return d->MD[num & 3][d->CT[num & 3] & 0x3F];
+   }
+   if (num == 0x9)
+      return (u32)d->ALU.part.L;
+   if (num == 0xA)
+      return (u32)(d->ALU.all >> 16);
+   return 0xFFFFFFFF;
+}
+
+static INLINE void dspf_dma_flush(scudspregs_struct *d)
+{
+   if (d->dsp_dma_wait > 0) {
+      d->dsp_dma_wait = 0;
+      step_dsp_dma(d);
+   }
+}
+
+/* writed1busdest */
+static INLINE void dspf_d1(scudspregs_struct *d, u32 num, u32 val, u32 *inc)
+{
+   dspf_dma_flush(d);
+   switch (num) {
+   case 0x0: case 0x1: case 0x2: case 0x3:
+      d->MD[num][d->CT[num] & 0x3F] = val;
+      *inc |= 1u << num;
+      return;
+   case 0x4: d->RX = val; return;
+   case 0x5: d->P.all = (signed)val; return;
+   case 0x6: d->RA0 = val; return;
+   case 0x7: d->WA0 = val; return;
+   case 0xA: d->LOP = (u16)val; return;
+   case 0xB: d->TOP = (u8)val; return;
+   case 0xC: case 0xD: case 0xE: case 0xF:
+      d->CT[num - 0xC] = (u8)val;
+      *inc &= ~(1u << (num - 0xC));
+      return;
+   default: return;
+   }
+}
+
+/* writeloadimdest */
+static INLINE void dspf_imm(scudspregs_struct *d, u32 num, u32 val, u32 *inc)
+{
+   dspf_dma_flush(d);
+   switch (num) {
+   case 0x0: case 0x1: case 0x2: case 0x3:
+      d->MD[num][d->CT[num] & 0x3F] = val;
+      *inc |= 1u << num;
+      return;
+   case 0x4: d->RX = val; return;
+   case 0x5: d->P.all = (s32)val; return;
+   case 0x6: d->RA0 = val & 0x1FFFFFF; return;
+   case 0x7: d->WA0 = val & 0x1FFFFFF; return;
+   case 0xA: d->LOP = (u16)(val & 0x0FFF); return;
+   case 0xC:
+      d->TOP = d->PC + 1;
+      d->jmpaddr = val;
+      d->delayed = 0;
+      return;
+   default:
+      LOG("writeloadimdest BAD NUM %d,%d", num, val);
+      return;
+   }
+}
+
+static INLINE void dspf_ct_inc(scudspregs_struct *d, u32 inc)
+{
+   if (inc & 1) d->CT[0] = (d->CT[0] + 1) & 0x3F;
+   if (inc & 2) d->CT[1] = (d->CT[1] + 1) & 0x3F;
+   if (inc & 4) d->CT[2] = (d->CT[2] + 1) & 0x3F;
+   if (inc & 8) d->CT[3] = (d->CT[3] + 1) & 0x3F;
+}
+
+/* the condition of MVI / JMP (bits 19-24 of the word, the same table for both) */
+static INLINE int dspf_cond(const scudspregs_struct *d, u32 cc, int *known)
+{
+   *known = 1;
+   switch (cc) {
+   case 0x01: return !d->ProgControlPort.part.Z;
+   case 0x02: return !d->ProgControlPort.part.S;
+   case 0x03: return d->ProgControlPort.part.Z == 0 && d->ProgControlPort.part.S == 0;
+   case 0x04: return !d->ProgControlPort.part.C;
+   case 0x08: return !d->ProgControlPort.part.T0;
+   case 0x21: return d->ProgControlPort.part.Z;
+   case 0x22: return d->ProgControlPort.part.S;
+   case 0x23: return d->ProgControlPort.part.Z || d->ProgControlPort.part.S;
+   case 0x24: return d->ProgControlPort.part.C;
+   case 0x28: return d->ProgControlPort.part.T0;
+   default: *known = 0; return 0;
+   }
+}
+
+static void ScuDspExecFast(u32 timing)
+{
+   scudspregs_struct *const d = ScuDsp;
+   s32 cnt = (s32)timing;
+   int look = 1;
+
+   if (UNLIKELY(ScuBP->numcodebreakpoints != 0)) {   /* the debugger's breakpoints: the plain run */
+      ScuDspExec(timing);
+      return;
+   }
+   if (UNLIKELY(!dspf_mz))
+      dspf_masks();
+   while (cnt > 0) {
+      u32 ins, inc = 0;
+
+      /* the idle loop is looked for at the start and after each taken jump (each turn has one): stepping into it
+         first changes nothing, the closed form then takes the rest */
+      if (d->ProgControlPort.part.T0 != 0)
+         step_dsp_dma(d);
+      else if (look && kr_scu_idle && dspf_idle(d, &cnt))
+         break;
+      look = 0;
+
+      ins = d->ProgramRam[d->PC];
+      d->ALU.all = d->AC.all;
+
+      /* ALU (operation commands only: bits 30-31 clear) */
+      if ((ins >> 30) == 0) {
+         switch (ins >> 26) {
+         case 0x1: /* AND */
+            d->ALU.part.L = (s64)((u32)d->AC.part.L & (u32)d->P.part.L);
+            DSPF_FLAGS(d, d->ALU.part.L == 0, (s64)d->ALU.part.L < 0, 0);
+            break;
+         case 0x2: /* OR */
+            d->ALU.part.L = (u64)((u32)d->AC.part.L | (u32)d->P.part.L);
+            DSPF_FLAGS(d, d->ALU.part.L == 0, (s64)d->ALU.part.L < 0, 0);
+            break;
+         case 0x3: /* XOR */
+            d->ALU.part.L = (u64)((u32)d->AC.part.L ^ (u32)d->P.part.L);
+            DSPF_FLAGS(d, d->ALU.part.L == 0, (s64)d->ALU.part.L < 0, 0);
+            break;
+         case 0x4: /* ADD */
+            d->ALU.part.L = (s32)((u32)d->AC.part.L + (u32)d->P.part.L);
+            DSPF_FLAGS(d, d->ALU.part.L == 0, (s32)d->ALU.part.L < 0,
+                       ((u64)(u32)d->P.part.L + (u64)(u32)d->AC.part.L) & 0x100000000ULL);
+            break;
+         case 0x5: /* SUB */
+            d->ALU.part.L = (s32)((u32)d->AC.part.L - (u32)d->P.part.L);
+            DSPF_FLAGS(d, d->ALU.part.L == 0, (s64)d->ALU.part.L < 0,
+                       ((u64)(u32)d->AC.part.L - (u64)(u32)d->P.part.L) & 0x100000000ULL);
+            break;
+         case 0x6: /* AD2 */
+            d->ALU.all = (s64)((u64)d->AC.all + (u64)d->P.all);
+            DSPF_FLAGS(d, d->ALU.all == 0, d->ALU.all & 0x800000000000LL,
+                       ((d->AC.all & 0xffffffffffffLL) + (d->P.all & 0xffffffffffffLL)) & 0x1000000000000LL);
+            break;
+         case 0x8: { /* SR */
+            u32 c = d->AC.part.L & 0x1;
+            d->ALU.part.L = (d->AC.part.L & 0x80000000) | (d->AC.part.L >> 1);
+            DSPF_FLAGS(d, d->ALU.part.L == 0, d->ALU.part.L & 0x80000000, c);
+            break;
+         }
+         case 0x9: { /* RR */
+            u32 c = d->AC.part.L & 0x1;
+            d->ALU.part.L = ((u32)c << 31) | ((u32)(d->AC.part.L) >> 1);
+            DSPF_FLAGS(d, d->ALU.part.L == 0, d->ALU.part.L & 0x80000000, c);
+            break;
+         }
+         case 0xA: { /* SL */
+            u32 c = (d->AC.part.L >> 31) & 0x01;
+            d->ALU.part.L = (u32)(d->AC.part.L << 1);
+            DSPF_FLAGS(d, d->ALU.part.L == 0, d->ALU.part.L & 0x80000000, c);
+            break;
+         }
+         case 0xB: { /* RL */
+            u32 c = (d->AC.part.L >> 31) & 0x01;
+            d->ALU.part.L = (((u32)d->AC.part.L << 1) | c);
+            DSPF_FLAGS(d, d->ALU.part.L == 0, d->ALU.part.L & 0x80000000, c);
+            break;
+         }
+         case 0xF: { /* RL8 */
+            u32 c = (d->AC.part.L >> 24) & 0x01;
+            d->ALU.part.L = ((u32)(d->AC.part.L << 8) | ((d->AC.part.L >> 24) & 0xFF));
+            DSPF_FLAGS(d, d->ALU.part.L == 0, d->ALU.part.L & 0x80000000, c);
+            break;
+         }
+         default: break;   /* NOP and the undefined ALU codes: ALU = AC */
+         }
+
+         /* X-bus */
+         switch ((ins >> 23) & 0x3) {
+         case 2: d->P.all = (s64)d->RX * (s32)d->RY; break;
+         case 3: d->P.all = (s64)(s32)dspf_src(d, (ins >> 20) & 0x7, &inc); break;
+         default: break;
+         }
+         if ((ins >> 23) & 0x4)
+            d->RX = dspf_src(d, (ins >> 20) & 0x7, &inc);
+         /* Y-bus */
+         if ((ins >> 17) & 0x4)
+            d->RY = dspf_src(d, (ins >> 14) & 0x7, &inc);
+         switch ((ins >> 17) & 0x3) {
+         case 1: d->AC.all = 0; break;
+         case 2: d->AC.all = d->ALU.all; break;
+         case 3: d->AC.all = (s64)(s32)dspf_src(d, (ins >> 14) & 0x7, &inc); break;
+         default: break;
+         }
+         /* D1-bus */
+         switch ((ins >> 12) & 0x3) {
+         case 1:   /* MOV SImm,[d]: the increments of the X / Y moves land first */
+            dspf_ct_inc(d, inc);
+            inc = 0;
+            dspf_d1(d, (ins >> 8) & 0xF, (u32)(signed char)(ins & 0xFF), &inc);
+            break;
+         case 3:
+            dspf_d1(d, (ins >> 8) & 0xF, dspf_src(d, ins & 0xF, &inc), &inc);
+            break;
+         default: break;
+         }
+      } else if ((ins >> 30) == 0x2) {   /* MVI */
+         if ((ins >> 25) & 1) {
+            int known, take = dspf_cond(d, (ins >> 19) & 0x3F, &known);
+            if (known && take)
+               dspf_imm(d, (ins >> 26) & 0xF, (ins & 0x7FFFF) | ((ins & 0x40000) ? 0xFFF80000 : 0x00000000), &inc);
+         } else {
+            int value = (ins & 0x1FFFFFF);
+            if (value & 0x1000000) value |= 0xfe000000;
+            dspf_imm(d, (ins >> 26) & 0xF, value, &inc);
+         }
+      } else if ((ins >> 30) == 0x3) {
+         switch ((ins >> 28) & 0xF) {
+         case 0x0C: { /* DMA */
+            int Counter = 0;
+            dspf_dma_flush(d);
+            d->dsp_dma_instruction = ins;
+            d->ProgControlPort.part.T0 = 1;
+            if (((ins >> 10) & 0x1F) == 0x00 || ((ins >> 10) & 0x1F) == 0x04 || ((ins >> 11) & 0x0F) == 0x08 ||
+                ((ins >> 10) & 0x1F) == 0x14)
+               Counter = ins & 0xFF;
+            else if (((ins >> 11) & 0x0F) == 0x04 || ((ins >> 10) & 0x1F) == 0x0C || ((ins >> 11) & 0x0F) == 0x0C ||
+                     ((ins >> 10) & 0x1F) == 0x1C) {
+               const u32 k = ins & 0x3;
+               Counter = d->MD[k][d->CT[k] & 0x3F];
+               if (ins & 0x4)
+                  d->CT[k] = (d->CT[k] + 1) & 0x3F;
+            }
+            d->dsp_dma_size = Counter;
+            d->dsp_dma_wait = 2;
+            d->WA0M = d->WA0;
+            d->RA0M = d->RA0;
+            break;
+         }
+         case 0x0D: { /* JMP */
+            int known, take;
+            u32 cc = (ins >> 19) & 0x7F;
+            if (d->jmpaddr != (s32)0xffffffff)
+               break;
+            if (cc == 0x00)
+               take = 1, known = 1;
+            else if (cc & 0x40)
+               take = dspf_cond(d, cc & 0x3F, &known);
+            else
+               known = 0, take = 0;
+            if (!known) {
+               LOG("scu\t: Unknown JMP instruction not implemented\n");
+               break;
+            }
+            if (take) {
+               d->jmpaddr = ins & 0xFF;
+               d->delayed = 0;
+            }
+            break;
+         }
+         case 0x0E: /* LPS / BTM */
+            if (d->LOP != 0) {
+               d->jmpaddr = (ins & 0x8000000) ? d->PC : d->TOP;
+               d->delayed = 0;
+               d->LOP--;
+            }
+            break;
+         case 0x0F: /* END / ENDI */
+            d->ProgControlPort.part.EX = 0;
+            while (d->dsp_dma_wait > 0) step_dsp_dma(d);
+            if (ins & 0x8000000) {
+               d->ProgControlPort.part.E = 1;
+               ScuSendDSPEnd();
+            }
+            LOG("dsp has ended\n");
+            d->ProgControlPort.part.P = d->PC + 1;
+            cnt = 1;
+            break;
+         default: break;
+         }
+      } else
+         LOG("scu\t: Invalid DSP opcode %08X at offset %02X\n", ins, d->PC);
+
+      dspf_ct_inc(d, inc);
+      d->PC++;
+      if (d->jmpaddr != (s32)0xFFFFFFFF) {   /* delayed jumps */
+         if (d->delayed) {
+            d->PC = (unsigned char)d->jmpaddr;
+            d->jmpaddr = 0xFFFFFFFF;
+            cnt += 1;   /* hold clock */
+            look = 1;
+         } else
+            d->delayed = 1;
+      }
+      cnt--;
+   }
+}
+#endif
+
+#ifdef KRONOS_NULLVID
+/* the unit case D1 (wiiu/tests/krppc/case_dsp.c): one DSP run on either interpreter */
+void kr_scu_dsp_run(u32 n, int fast)
+{
+   if (fast)
+      ScuDspExecFast(n);
+   else
+      ScuDspExec(n);
+}
+#endif
+
+//////////////////////////////////////////////////////////////////////////////
 /* Wii U port: the body of ScuExec; timed = 1 in the ledger's timed loop iterations: its parts are timed (KRL_PART).
    Inlined twice with a constant, so the plain path has no extra test. */
 static INLINE void ScuExecBody(u32 timing, const int timed) {
@@ -1810,7 +2211,11 @@ static INLINE void ScuExecBody(u32 timing, const int timed) {
 
    // is dsp executing?
    if (ScuDsp->ProgControlPort.part.EX) {
+#ifdef KRONOS_NULLVID
+     KRL_SCU_DSP((kr_scu_dsp ? ScuDspExecFast : ScuDspExec), timing>>1);   /* Wii U port: ledger and profiler; the fast run (krfast.h) */
+#else
      KRL_SCU_DSP(ScuDspExec, timing>>1);   /* Wii U port: ledger and profiler */
+#endif
    }
 
    KRL_PART_MARK(timed);

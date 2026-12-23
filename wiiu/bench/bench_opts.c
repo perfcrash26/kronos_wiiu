@@ -168,6 +168,7 @@ static int key_sched(const char *line, char *v)
 static int key_core(const char *line, char *v)
 {
     if (!strcmp(line, "scuidle")) cfg.scu_idle_on = atoi(v);
+    else if (!strcmp(line, "scudsp")) cfg.scu_dsp = atoi(v);
     else if (!strcmp(line, "scspsync")) cfg.scsp_sync_on = atoi(v);
     else if (!strcmp(line, "scspreq")) cfg.scsp_req_on = atoi(v);
     else if (!strcmp(line, "jitpool")) cfg.jit_pool = atoi(v);
@@ -310,6 +311,7 @@ void defaults(void)
     cfg.w_log_g = 32;
     cfg.watch_list[0] = 0;
     cfg.scu_idle_on = 1;
+    cfg.scu_dsp = 1;
     cfg.scsp_sync_on = 1;
     cfg.scsp_req_on = 1;
     cfg.jit_pool = 0;

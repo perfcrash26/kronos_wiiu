@@ -11,6 +11,7 @@
 #include "krhooks.h"
 
 int kr_scu_idle = 1, kr_dma_fast = 1;   /* the SCU fast paths (krfast.h) */
+int kr_scu_dsp = 1;                    /* the SCU DSP's fast run (krfast.h); on by default (krmh 12-22: MSHvSF -1.6 ms a frame) */
 
 /* Units (words or longs, as SucDmaExec moves them) the channel still has to move in its current transfer (indirect
    mode: in the current table entry). For the span scheduler: the end event is this many ScuExec cycles away. */

@@ -71,6 +71,8 @@
  *                    sampler=<Hz> also the core-1 samples outside the emulation thread, wiiu/bench/bench_prof.c)
  *       scspreq=0|1  (the SCU sound-request sites wait for the sound frame only if it can raise one; default 1)
  *       axcore=0|1|2 (Wii U: the core AX is initialised on, its frame thread runs there; default 0)
+ *       scudsp=0|1   (the SCU DSP's fast run, scu.c ScuDspExecFast: same effects, the idle loop in closed form from any
+ *                    point; default 1)
  *       present=0|1 shotevery=<n> shotfrom=<f> shotppm=0|1   (GX2 renderer cores, wiiu/video/gxr.h: present=1 composes and shows
  *       the picture; every nth frame's picture is hashed into a PICTURE line, and with shotppm=1 (default on x86)
  *       written to <dir>/shots/<label>_f<NNNNN>.ppm as the reference runner names them. VREC/GXR lines
@@ -397,6 +399,9 @@ static int load_game(struct retro_game_info *info, int rp_ok, double *fps)
 static void setup_core_switches(void)
 {
     kr_scu_idle = cfg.scu_idle_on;
+    kr_scu_dsp = cfg.scu_dsp;
+    if (!cfg.scu_dsp)
+        blog("scudsp 0");
     kr_dma_fast = cfg.dma_fast;
     if (!cfg.dma_fast)
         blog("dmafast 0");

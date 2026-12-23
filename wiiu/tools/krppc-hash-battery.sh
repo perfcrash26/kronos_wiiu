@@ -13,6 +13,7 @@
 #                                 (default kronos-games)
 #   KRBAT_OUT=<dir>               results (default wiiu/build/krppc-battery/<name>): log.txt, results.txt
 #   KRBAT_JIT_KEYS=<keys>         added to the core-12 runs (a recompiler option such as f5=1: hashes must not change)
+#   KRBAT_KEYS=<keys>             added to every run (cores 10 and 12; e.g. scudsp=0): hashes must not change
 # Exit status 0 when every hash is the expected one.
 set -uo pipefail
 trap 'echo "krppc-hash-battery: ERROR line $LINENO: $BASH_COMMAND" >&2' ERR
@@ -25,6 +26,7 @@ VOL=${KRBAT_DATA_VOL:-krbat-data}
 GAMES=${KRBAT_GAMES_VOL:-kronos-games}
 RD=${KRBAT_OUT:-$PWD/wiiu/build/krppc-battery/$N}
 JX=${KRBAT_JIT_KEYS:-}   # keys added to the core-12 runs only (e.g. f5=1); the expected hashes stay the same
+AX=${KRBAT_KEYS:-}       # keys added to every run (a core option such as scudsp=0: hashes must not change)
 
 # expected hashes (s12 7bfd82828; identical for cores 10 and 12, both schedulers)
 expect() {
@@ -54,9 +56,9 @@ for g in nights contra sonicr msh; do
   v=G_$g; keys=${!v}
   for s in "s0:" "s1:sched=1 q=32"; do
     sn=${s%%:*}; sk=${s#*:}
-    echo "$g-$sn-c10 $keys frames=1200 kronos_sh2core=10 $sk" >> "$RD/runs.txt"
-    echo "$g-$sn-c12 $keys frames=1200 kronos_sh2core=12 $sk $JX" >> "$RD/runs.txt"
-    echo "$g-$sn-c12hot $keys frames=1200 kronos_sh2core=12 $sk hot=1 profstart=0 $JX" >> "$RD/runs.txt"
+    echo "$g-$sn-c10 $keys frames=1200 kronos_sh2core=10 $sk $AX" >> "$RD/runs.txt"
+    echo "$g-$sn-c12 $keys frames=1200 kronos_sh2core=12 $sk $JX $AX" >> "$RD/runs.txt"
+    echo "$g-$sn-c12hot $keys frames=1200 kronos_sh2core=12 $sk hot=1 profstart=0 $JX $AX" >> "$RD/runs.txt"
   done
 done
 printf 'hashevery=300\nrunsperlaunch=1\n' > "$RD/config.txt"

@@ -34,6 +34,9 @@ SRC_C   := krppcu_run.c krppcu_env.c krppcu_words.c krppcu_loop.c krppcu_x86.c $
 SRC_C   += krppcu_gen.c krppcu_play.c krppcu_progs.c krppcu_logs.c krppcu_game.c krppcu_turns.c
 # x86: the probes the game replay listens to (krppcu_game.c)
 WRAPS   := -Wl,--wrap=krp_mem -Wl,--wrap=krp_dispatch -Wl,--wrap=krp_enter -Wl,--wrap=krp_block -Wl,--wrap=krp_int_raise -Wl,--wrap=krp_int_take
+# D1 (case_dsp.c): the SCU DSP's DMA goes to the case's own bus while a trial runs (both runners)
+DSPWRAPS := -Wl,--wrap=DMAMappedMemoryReadLong -Wl,--wrap=DMAMappedMemoryWriteLong -Wl,--wrap=DMAMappedMemoryWriteWord
+WRAPS   += $(DSPWRAPS)
 SRC_CXX := $(sort $(wildcard case_*.cpp))
 OBJ := $(patsubst %.c,$(OUT)/obj/%.o,$(SRC_C)) $(patsubst %.cpp,$(OUT)/obj/%.o,$(SRC_CXX)) \
        $(patsubst $(Y)/port/linux/test/%.cpp,$(OUT)/obj/upstream/%.o,$(UPSTREAM))
@@ -150,7 +153,7 @@ $(WOUT)/obj/krppcu_wiiu.o: INC += -I$(W)/common
 $(WOUT)/krppcu.wuhb: $(WOBJ) $(CORE_A_WIIU)
 	@test -n "$(CORE_A_WIIU)" || { echo "CORE_A_WIIU=<the platform=wiiu core archive>"; exit 1; }
 	$(PPC_CXX) $(PPC_ARCH) -g -specs=$(WUT_ROOT)/share/wut.specs -L$(WUT_ROOT)/lib -Wl,-Map,$(WOUT)/krppcu.map \
-	    -Wl,--gc-sections -Wl,--wrap=YuiMsg $(WOBJ) -Wl,--start-group $(CORE_A_WIIU) -Wl,--end-group -lstdc++ -lwut -lm \
+	    -Wl,--gc-sections -Wl,--wrap=YuiMsg $(DSPWRAPS) $(WOBJ) -Wl,--start-group $(CORE_A_WIIU) -Wl,--end-group -lstdc++ -lwut -lm \
 	    -o $(WOUT)/krppcu.elf
 	elf2rpl $(WOUT)/krppcu.elf $(WOUT)/krppcu.rpx
 	mkdir -p $(WOUT)/art && python3 $(W)/art/make_art.py $(WOUT)/art "$(LABEL)" "KRPPCU"

@@ -27,7 +27,7 @@
  *   opts.txt   one key a line: "cases=U1a,H4a" (cases.txt wins), "seeds=<n>", "scale=<n>" (either: every case at
  *              those sizes, the profile off), "profile=0|1", "selftest=stall|crash" (checks the diagnostics before
  *              the cases: 40 s without progress, or a store to address 0), "f5=0|1" (F5 for every case, default 1),
- *              "f4l=0|1" (as x86 -k f4l=)
+ *              "f4l=0|1" (as x86 -k f4l=), "scudsp=0|1" (the SCU DSP fast run for every case, default 1)
  * Default: the console profile (krppcu_run.c). Cases that need the x86 side (binutils) report skip with the reason.
  * At the end: the summary, a 30 s hold (summary every 5 s), SYSLaunchMenu, "krppcu: exit". */
 #include <errno.h>
@@ -53,6 +53,8 @@
 #include <whb/proc.h>
 #include "krppcu.h"
 #include "codegen_wiiu.h"
+
+extern int kr_scu_dsp;	/* krfast.h: the SCU DSP fast run (opts.txt scudsp=0|1; default 1) */
 
 #ifndef KRPPCU_BUILD
 #define KRPPCU_BUILD "dev"
@@ -526,6 +528,8 @@ static void read_opts(void)
 				krblk_revive = atoi(l + 3) != 0;	/* x86 -k f5= */
 			else if (!strncmp(l, "f4l=", 4))
 				krppcu_f4l = atoi(l + 4);	/* x86 -k f4l= */
+			else if (!strncmp(l, "scudsp=", 7))
+				kr_scu_dsp = atoi(l + 7) != 0;	/* x86 -k scudsp= */
 		}
 		fclose(f);
 	}
@@ -611,8 +615,8 @@ int main(int argc, char **argv)
 	krppcu_sink = sink;
 	krppcu_case_start = case_start;
 	snprintf(l, sizeof(l), "krppcu: start build=" KRPPCU_BUILD " (built " __DATE__ " " __TIME__ ") core=%u codegen_core=%u "
-		 "udp_core=%d sd_core=%d f5=%d f4l=%d%s", (unsigned)OSGetCoreId(), (unsigned)OSGetCodegenCore(),
-		 udp_ok ? udp_core : -1, sd_ok ? sd_core : -1, krblk_revive, krppcu_f4l, results ? "" : " (no sd results.txt)");
+		 "udp_core=%d sd_core=%d f5=%d f4l=%d scudsp=%d%s", (unsigned)OSGetCoreId(), (unsigned)OSGetCodegenCore(),
+		 udp_ok ? udp_core : -1, sd_ok ? sd_core : -1, krblk_revive, krppcu_f4l, kr_scu_dsp, results ? "" : " (no sd results.txt)");
 	out(l);
 	if (opt_cases[0]) {
 		snprintf(l, sizeof(l), "krppcu: cases from %s: %.150s", from_file ? "cases.txt" : "opts.txt", opt_cases);
