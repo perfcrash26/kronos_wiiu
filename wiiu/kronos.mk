@@ -38,7 +38,7 @@ ifeq ($(KR_MEASURE),1)
 		     $(WIIU_DIR)/measure/krprog.c
 endif
 # the port's additions to the core (wiiu/include/krhooks.h): SCU DMA fast path, sound-map entries, state extras
-SOURCES_C += $(WIIU_DIR)/core/scu_dma.c $(WIIU_DIR)/core/scsp_map.c $(WIIU_DIR)/core/state_extra.c
+SOURCES_C += $(WIIU_DIR)/core/scu_dma.c $(WIIU_DIR)/core/scsp_map.c $(WIIU_DIR)/core/scsp_pos.c $(WIIU_DIR)/core/state_extra.c
 ifeq ($(GX2),1)
 	# GX2=1: the GX2 renderer: vid_gx2.c replaces vid_null.c with the same
 	# emulation-side behaviour plus the recorded stream (vdp_rec.c) and the render thread (gxr_replay.c)

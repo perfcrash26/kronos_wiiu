@@ -67,6 +67,7 @@ typedef struct {
     int scu_dsp;	/* scudsp=0|1: the SCU DSP's fast run (exact; default 1) */
     int scsp_sync_on;	/* scspsync=0|1: wait for the sound frame at the first sound access */
     int scsp_req_on;	/* scspreq=0|1: the SCU sound-request sites wait only if the sound frame can raise one */
+    int scsp_pos;	/* scsppos=0..3: B9b-2, the sound frame beside a frame with SOUND_REQ unmasked (krsndpos.h; default 0) */
     int shot_ppm;
     int save_at, state_check, save_reload;	/* savereload=1: load the saved state back at once */
     int memdump_at;

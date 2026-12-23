@@ -502,6 +502,8 @@ static void kr_end_deciline(const krsched_frame *f)
    yabsys.DecilineCount = (yabsys.DecilineCount + 1) % f->steps;
    if (yabsys.DecilineCount == 0)
       yabsys.LineCount++;
+   if (yabsys.LineCount < yabsys.MaxLineCount)   /* B9b-2: the sound requests due by the next deciline (krsndpos.h) */
+      KR_SCSP_POS(yabsys.LineCount * f->steps + yabsys.DecilineCount, yabsys.MaxLineCount * f->steps);
 }
 
 void krsched_span(const krsched_frame *f)

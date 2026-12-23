@@ -126,5 +126,13 @@ KRPPC_CASE(U8, encodings, 831, 0)
 KRPPC_CASE(D1a, scu_dsp_fast, 1401, 0)
 KRPPC_CASE(D1b, scu_dsp_idle, 1402, 0)
 KRPPC_CASE(D1c, scu_dsp_job, 1403, 0)
+/* S2 (case_scsp.c): B9b-2, the sound frame beside a frame with SOUND_REQ unmasked (scsppos): its exact parts against
+   Kronos's order, its requests against their contract, a real sound thread */
+KRPPC_CASE(S2a, scsp_pos_exact, 1501, 0)
+KRPPC_CASE(S2b, scsp_pos_first_writes, 1502, 0)
+KRPPC_CASE(S2c, scsp_pos_limits, 1503, 0)
+KRPPC_CASE(S2d, scsp_pos_due, 1504, 0)
+KRPPC_CASE(S2e, scsp_pos_frame_start, 1505, 0)
+KRPPC_CASE(S2f, scsp_pos_thread, 1506, 0)
 /* H13 (case_h13.c): the codegen golden, every emitted image hashed against h13_golden.h */
 KRPPC_CASE(H13, codegen_golden, 1301, 0)

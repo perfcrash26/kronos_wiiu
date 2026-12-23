@@ -72,6 +72,9 @@
  *       gap=0|1      (Wii U: thread census per run, run time per thread and core, to <dir>/gap_<label>.txt; with
  *                    sampler=<Hz> also the core-1 samples outside the emulation thread, wiiu/bench/bench_prof.c)
  *       scspreq=0|1  (the SCU sound-request sites wait for the sound frame only if it can raise one; default 1)
+ *       scsppos=0|1|2|3  (B9b-2, wiiu/include/krsndpos.h: 1 the sound frame beside frames with SOUND_REQ unmasked, its
+ *                    requests delivered at their own positions (not exact); 2 test: write log + clean reads in P1 frames
+ *                    (hashes = 0); 3 test: positional requests without the overlap (hashes = 1); SCSPPOS line; default 0)
  *       axcore=0|1|2 (Wii U: the core AX is initialised on, its frame thread runs there; default 0)
  *       scudsp=0|1   (the SCU DSP's fast run, scu.c ScuDspExecFast: same effects, the idle loop in closed form from any
  *                    point; default 1)
@@ -99,6 +102,7 @@
 
 #include "bench.h"
 #include "krfast.h"	/* the fast paths' switches (scuidle=, dmafast=, scspsync=, scspreq=) */
+#include "krsndpos.h"	/* B9b-2: scsppos= and its counters */
 #include "krledger.h"	/* the core's emulation-thread ledger (ledger=1) */
 #include "krprobe.h"	/* the event counters (probe=1) */
 #include "krcensus.h"	/* the graphics census (census=1) */
@@ -413,6 +417,10 @@ static void setup_core_switches(void)
     kr_scsp_sync = cfg.scsp_sync_on;
     kr_scsp_req = cfg.scsp_req_on;
     kr_scsp_miss = kr_scsp_reqskip = kr_scsp_reqmiss = 0;
+    kr_sp_reset_run();
+    kr_scsp_pos = cfg.scsp_pos;
+    if (cfg.scsp_pos)
+        blog("scsppos %d", cfg.scsp_pos);
     krl_on = cfg.ledger_on;	/* ledger=1: the core's time ledger, a LEDGER line with every STATS line */
     if (krl_on)
         krl_window_start();
@@ -739,6 +747,15 @@ static void run_reports(double fps)
     if (kr_scsp_sync)	/* the sound frame: frames whose CD audio level prediction was wrong (must be 0) */
         blog("SCSPSYNC %s miss=%u scspreq=%d reqskip=%u reqmiss=%u", cfg.label, kr_scsp_miss, kr_scsp_req, kr_scsp_reqskip,
              kr_scsp_reqmiss);
+    if (kr_scsp_pos) {	/* B9b-2 (krsndpos.h): positional requests, waits, the log, clean reads, misses (must be 0) */
+        const kr_sp_stats_t *s = &kr_sp_st;
+        blog("SCSPPOS %s mode=%d frames=%u ovl=%u reqs=%u delay_dec=%.1f leftover=%u overflow=%u posw=%u spins=%llu "
+             "clean=%u waitr=%u logged=%u reglog=%u logmax=%u logfull=%u syncs=%u reqsite=%u miss=%u first=%u first_after60=%u",
+             cfg.label, kr_scsp_pos, s->frames, s->ovl, s->reqs, s->reqs ? (double)s->delay / s->reqs : 0.0, s->leftover,
+             s->overflow, s->posw, s->posw_spins, s->clean, s->waitr, s->logged, s->reglog, s->logmax, s->logfull, s->syncs,
+             s->reqsite, s->miss, kr_sp_first, s->allframes >= 60 ? kr_sp_first - s->first60 : 0);
+    }
+    kr_scsp_pos = 0;
     kr_scsp_sync = 0;
 }
 

@@ -1,0 +1,12 @@
+# krppc-mutation: B9b-2: the write log applied newest first | expect: S2a
+--- a/wiiu/core/scsp_pos.c	2026-12-22 13:36:59
++++ b/wiiu/core/scsp_pos.c	2026-12-22 13:36:59
+@@ -253,7 +253,7 @@
+ 		return;
+ 	if ((unsigned)nlog > kr_sp_st.logmax)
+ 		kr_sp_st.logmax = (unsigned)nlog;
+-	for (i = 0; i < nlog; i++)
++	for (i = nlog - 1; i >= 0; i--)
+ 		kr_sp_ops.apply(&wlog[i]);
+ 	for (i = 0; i < nlog; i++)
+ 		if (wlog[i].kind < KR_SPW_RB) {

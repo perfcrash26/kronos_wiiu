@@ -902,6 +902,7 @@ static int YabauseEmulateBody(void) {
 
    while (yabsys.LineCount < yabsys.MaxLineCount)
    {
+      KR_SCSP_POS(yabsys.LineCount * DECILINE_STEP + yabsys.DecilineCount, yabsys.MaxLineCount * DECILINE_STEP);   /* Wii U port: B9b-2 */
       KRL_DECILINE_BEGIN();   /* Wii U port: ledger, the deciline's VDP events up to the cycle loop */
       PROFILE_START("Total Emulation");
       KRL_TIME(KRL_EV_SETUP, VIDCore->setupFrame());   /* Wii U port: ledger */

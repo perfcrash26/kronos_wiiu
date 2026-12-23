@@ -120,7 +120,7 @@ const char krppcu_console_order[] = "F2d,F2a,F2b,F2c,F2e,F3a,F3b,F3c,F3d,F3e,F3f
 	"H4c,H4d,H4e,H14a,H14b,H6a,P2a,P2b,P3a,P3b,P3c,P3d,P3e,P3f,P3g,"
 	"U1c,U6b,U6c,U6d,U6e,U7a,U7b,U7c,U7d,U7e,U7f,"
 	"U0x,U1a,U1b,U1d,U1e,U1f,U10,U2i,U2j,H4a,H4b,U3a,U3b,U3c,U3d,U3e,U4a,U4b,U4c,U4d,"
-	"H9a,H9b,H9c,H9d,H9e,U5a,U5b,U5c,U6a,U8,D1a,D1b,D1c";
+	"H9a,H9b,H9c,H9d,H9e,U5a,U5b,U5c,U6a,U8,D1a,D1b,D1c,S2a,S2b,S2c,S2d,S2e,S2f";
 static const struct { const char *id; unsigned seeds, div; } console_cut[] = {
 	{ "F2d", 1, 1 },	/* 3000 sequences of 24 instructions */
 	{ "F2a", 1, 1 },	/* every fallback word, 4 states */
@@ -164,6 +164,7 @@ static const struct { const char *id; unsigned seeds, div; } console_cut[] = {
 	{ "D1a", 1, 3 },	/* 2000 random programs */
 	{ "D1b", 1, 1 },	/* the idle loop: 10 places x 5 positions x 5 near misses x 46 counts */
 	{ "D1c", 1, 4 },	/* 10 jobs */
+	{ "S2a", 1, 4 }, { "S2b", 1, 4 }, { "S2c", 1, 2 }, { "S2d", 1, 1 }, { "S2e", 1, 1 }, { "S2f", 1, 2 },	/* B9b-2 models */
 	{ "U6a", 1, 6 },	/* 18 scenarios (sizes x targets x High / Low) x 1 run (x86: 6 runs x 3 seeds) */
 	{ "U6b", 1, 3 },	/* 18 scenarios x 2 runs */
 	{ "U6c", 1, 3 },	/* 36 scenarios (device, outside, thread writers) x 2 runs */

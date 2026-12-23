@@ -178,6 +178,7 @@ case only the table entries a run can have written go back to decode (`krppcu_co
 | U5c | 1 seed | every form, once |
 | U6a / U6b-d / U6e | 1 seed, div 6 / 3 / 4 | every scenario (writer x target x size x High / Low): 1 / 2 / 2 runs |
 | D1a / D1b / D1c | 1 seed, div 3 / 1 / 4 | 2000 programs; every idle-loop shape; 10 jobs |
+| S2a / S2b / S2c / S2d / S2e / S2f | 1 seed, div 4 / 4 / 2 / 1 / 1 / 2 | 15 / 15 / 2 trials of 4 frames; every step; every decision; 60 frames with a real thread |
 | U7b / U7c, U7d, U7f / U7e | 1 seed, div 1 / 2 / 4 | 16 rings; every area x one / two CPUs; 6 rings; each pool mode once |
 
 ## Output
@@ -277,6 +278,12 @@ KRPPCU summary build=.. cases=.. pass=.. fail=.. skip=.. result=pass|fail
 | D1a | the SCU DSP fast run (scu.c ScuDspExecFast, scudsp=1, the default): 6000 random programs and states (every instruction class, DMA on / off, delayed jumps, CT increments, flags), 1-4 calls each | DSP state, SCU registers, the bus and its access log against ScuDspExec |
 | D1b | its idle loop in closed form (NOP / JMP self / NOP from each phase, any count) and near misses (other words, DMA pending, X > 0xFD) | as D1a, and the closed form taken where it applies; ns per idle call, plain vs fast (note; monotonic clock) |
 | D1c | a game-like job (bit work, multiply-accumulate, DMA in / out, outer loop in MD, then idle) in calls of 55 counts | state after every job; ns per count of each run (note; on the console: the sizing of scudsp=1) |
+| S2a | B9b-2 (scsppos, wiiu/core/scsp_pos.c): a model sound frame (68000 writes, copies, SOUND_REQs per step) beside a model CPU frame (sound RAM reads / writes, MCIRE, MCIPD reads, another register), the sound thread simulated fast / slow / mixed; scsppos=3 too | every read value, sound RAM, the registers and each request's deciline against the contract (Kronos's order, requests at kr_sp_due); no register but MCIRE logged; note: requests moved against Kronos (mean / largest decilines) |
+| S2b | as S2a, the 68000 also writing granules for the first time that the SH-2 reads early | a frame that differs from the contract has counted a miss; such frames occur |
+| S2c | the limits: write log full, early-read list full, request queue full | exact where the contract applies; the extra requests counted and the held ones in order |
+| S2d | kr_sp_due / kr_sp_smax, NTSC and PAL, every step | due = the first deciline whose last due step reaches it |
+| S2e | the frame start: mode x deferrable x carry x cycles x scspsync | overlap, positional requests and the log on exactly where they should be; off after the frame end |
+| S2f | S2a with a real sound thread (YabThreadStart; on the console another core) | as S2a (the order of step count and request stamps across cores) |
 | H13 | the emitted code itself: stubs, 65536 words alone, 65536 in nine delay slots, 900 programs; the profiler, hotness and ledger hooks on too | hashes per unit against `h13_golden.h` (x86 only) |
 
 H4, U3, U4 and H9 build programs with `krppcu_gen.c`: generated (`krg_generate`, knobs in `krppcu_gen.h`)

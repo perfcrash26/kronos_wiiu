@@ -1,0 +1,12 @@
+# krppc-mutation: B9b-2: every register write waits in the log | expect: S2a
+--- a/wiiu/core/scsp_pos.c	2026-12-22 13:36:59
++++ b/wiiu/core/scsp_pos.c	2026-12-22 13:36:59
+@@ -209,7 +209,7 @@
+ 	kr_sp_ent *e;
+ 	if (!kr_sp_acc_on)
+ 		return 0;
+-	if (kind >= KR_SPW_RB && (a & 0xFFE) != 0x42E)
++	if (0)
+ 		return 0;	/* registers: only MCIRE (clears MCIPD bits, raises nothing) waits in the log */
+ 	if (nlog >= KR_SP_LOG_MAX) {
+ 		kr_sp_st.logfull++;

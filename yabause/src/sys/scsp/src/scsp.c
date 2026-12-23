@@ -1948,6 +1948,7 @@ scsp_dma (void)
       for (int i = 0; i < cnt; i++) {
         u16 val = scsp_r_w(NULL, NULL, from);
         //if (scsp.dmfl & 0x40) val = 0;
+        KR_SCSP_SND_TAG(to);   /* Wii U port: B9b-2, the sound side wrote sound RAM */
         SoundRamWriteWord(NULL, SoundRam, to, val);
         from += 2;
         to += 2;
@@ -4753,6 +4754,7 @@ c68k_byte_write (const u32 adr, u32 data)
 {
   if (adr < 0x100000){
 	 if (adr < 0x80000) {
+	    KR_SCSP_SND_TAG(adr);   /* Wii U port: B9b-2, the sound side wrote sound RAM */
 	    SoundRamWriteByte(NULL, SoundRam, adr, data);
 	}
   }
@@ -4785,6 +4787,7 @@ c68k_word_write (const u32 adr, u32 data)
 {
   if (adr < 0x100000){
 	if (adr < 0x80000) {
+	    KR_SCSP_SND_TAG(adr);   /* Wii U port: B9b-2, the sound side wrote sound RAM */
 	    SoundRamWriteWord(NULL, SoundRam, adr, data);
 	}
   }
@@ -4821,6 +4824,8 @@ scu_interrupt_handler (void)
 {
   // send interrupt to scu
 #ifdef KRONOS_NULLVID   /* Wii U port: sound frame, from an overlapped sound frame the SCU gets it at core 1's sync */
+  if (KR_SCSP_POS_REQ())   /* Wii U port: B9b-2, held for its position in the frame */
+    return;
   if (kr_scsp_ovl) {
     ovl_sndreq++;
     return;
@@ -5457,6 +5462,7 @@ void* ScspAsynMainCpu( void * p ){
       m68k_inc = m68k_inc - samplecnt;
       MM68KExec(samplecnt);
       new_scsp_exec((samplecnt << 1));
+      KR_SCSP_POS_SAMPLE();   /* Wii U port: B9b-2, one step of the sound frame done */
 
       frame += samplecnt;
       if (frame >= framecnt)
@@ -5476,6 +5482,7 @@ void* ScspAsynMainCpu( void * p ){
           krl_work_t0 = 0;
         }
 #endif
+        KR_SCSP_POS_FRAME_DONE();   /* Wii U port: B9b-2, the sound frame done */
         YabSemPost(g_scsp_ready);
         // YabThreadYield();
         YabSemWait(g_cpu_ready);
@@ -5555,7 +5562,8 @@ int ScspFrameStart(unsigned long long cycles)
 {
    int framecnt = (44100 * 256) / fps;   /* as ScspAsynMainCpu */
 
-   if (!kr_scsp_sync || !ScuSoundReqDeferrable())
+   const int defer = ScuSoundReqDeferrable();
+   if (!KR_SCSP_POS_FRAME(defer, cycles, ovl_thr_carry) && (!kr_scsp_sync || !defer))   /* B9b-2 may overlap it */
       return 0;
    ovl_sndreq = 0;
    KR_SCSP_REQ_FRAME_START(scsp.mcieb);   /* Wii U port: can this sound frame raise a SOUND_REQ */
@@ -5596,6 +5604,7 @@ void ScspSyncFrameSlow(int at_end)   /* core 1: wait for the overlapped sound fr
    }
    KR_SCSP_REQ_FRAME_SYNC(ovl_sndreq);   /* Wii U port: a skipped wait that would have seen a request */
    kr_scsp_ovl = 0;
+   KR_SCSP_POS_SYNCED(at_end);   /* Wii U port: B9b-2, misses of early reads, then the write log */
    for (; ovl_sndreq > 0; ovl_sndreq--)
       ScuSendSoundRequest();
    if (ovl_cdda_ok && (cdda_out_left != ovl_cdda_pred || ovl_samples != ovl_samples_pred))

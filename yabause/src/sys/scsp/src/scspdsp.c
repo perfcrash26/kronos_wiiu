@@ -19,6 +19,7 @@
 
 #include "scsp.h"
 #include "scspdsp.h"
+#include "../../../../../wiiu/include/krhooks.h"   /* Wii U port */
 
 s32 float_to_int(u16 f_val);
 u16 int_to_float(u32 i_val);
@@ -159,8 +160,10 @@ void ScspDspExec(ScspDsp* dsp, int addr, u8 * sound_ram)
   }
   else if (dsp->write_pending)
   {
-    if (!(dsp->io_addr & 0x40000))
+    if (!(dsp->io_addr & 0x40000)) {
+      KR_SCSP_SND_TAG(dsp->io_addr << 1);   /* Wii U port: B9b-2, the sound side wrote sound RAM */
       sound_ram_16[dsp->io_addr] = dsp->write_value;
+    }
     dsp->write_pending = 0;
   }
   {

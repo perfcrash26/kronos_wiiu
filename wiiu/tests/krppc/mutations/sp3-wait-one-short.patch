@@ -1,0 +1,12 @@
+# krppc-mutation: B9b-2: core 1 stops waiting when the sound thread is at the due step, not past it | expect: S2a
+--- a/wiiu/core/scsp_pos.c	2026-12-22 13:36:59
++++ b/wiiu/core/scsp_pos.c	2026-12-22 13:36:59
+@@ -165,7 +165,7 @@
+ 		n = nreq;
+ 		while (next_req < n && req[next_req] <= smax)
+ 			deliver(d, 0);
+-		if (next_req < n || done == KR_SP_END || done > smax)
++		if (next_req < n || done == KR_SP_END || done >= smax)
+ 			break;	/* every request due by d is out */
+ 		if (!spins) {
+ 			kr_sp_st.posw++;

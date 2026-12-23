@@ -21,6 +21,7 @@
 #include "scu.h"
 #include "memory.h"
 #include "krfast.h"
+#include "krsndpos.h"
 /* the measurement's declarations; with KR_MEASURE=0 krl_on / krp_on / krprof_on are the constant 0 there */
 #include "krledger.h"
 #include "krprobe.h"
@@ -70,9 +71,10 @@ void FASTCALL scsp_w_d_map(SH2_struct *c, u8 *m, u32 a, u32 d);
 /* the sound frame (scsp.c): sync with it before an access to the sound side; may it run beside this frame (1); the
    frame's end */
 #define KR_SCSP_SYNC() do { if (kr_scsp_ovl) ScspSyncFrameSlow(0); } while (0)
-/* the SCU sites that only look for a deferred sound request: no wait while the sound frame cannot raise one */
-#define KR_SCSP_SYNC_REQ() do { if (kr_scsp_ovl) { if (kr_scsp_req && !kr_scsp_reqpossible) kr_scsp_reqskip++; \
-   else ScspSyncFrameSlow(0); } } while (0)
+/* the SCU sites that only look for a deferred sound request: no wait while the sound frame cannot raise one; none in a
+   frame whose requests come at their positions (B9b-2: those due are out already) */
+#define KR_SCSP_SYNC_REQ() do { if (kr_scsp_ovl) { if (kr_sp_req_on) kr_sp_st.reqsite++; \
+   else if (kr_scsp_req && !kr_scsp_reqpossible) kr_scsp_reqskip++; else ScspSyncFrameSlow(0); } } while (0)
 /* the sound side wrote MCIEB: this sound frame may raise a SOUND_REQ from now on */
 #define KR_SCSP_MCIEB_SET() (kr_scsp_reqpossible = 1)
 /* scsp_map.c: at the sound frame's start, can it raise a SOUND_REQ (MCIEB != 0); at its sync, did a skipped
@@ -82,7 +84,17 @@ void kr_scsp_req_frame_sync(int n);
 #define KR_SCSP_REQ_FRAME_START(mcieb) kr_scsp_req_frame_start(mcieb)
 #define KR_SCSP_REQ_FRAME_SYNC(n) kr_scsp_req_frame_sync(n)
 #define KR_SCSP_FRAME_START(cycles) ScspFrameStart(cycles)
-#define KR_SCSP_FRAME_END() do { if (kr_scsp_ovl) ScspSyncFrameSlow(1); } while (0)
+#define KR_SCSP_FRAME_END() do { if (kr_scsp_ovl) ScspSyncFrameSlow(1); if (kr_scsp_pos) kr_sp_frame_end(); } while (0)
+/* B9b-2 (scsp_pos.c, krsndpos.h): the frame start decides (1: overlap with SOUND_REQ unmasked); a SOUND_REQ of the
+   sound side held for its position (1); a deciline d of ndec starts (the requests due by it); the sound thread's
+   step / frame done; the sound side wrote sound RAM at a; ScspSyncFrameSlow is past its wait */
+#define KR_SCSP_POS_FRAME(defer, cycles, carry) kr_sp_frame_start((defer), (cycles), (carry))
+#define KR_SCSP_POS_REQ() kr_sp_sound_req()
+#define KR_SCSP_POS(d, ndec) do { if (kr_sp_req_on) kr_sp_pos((d), (ndec)); } while (0)
+#define KR_SCSP_POS_SAMPLE() do { if (kr_sp_req_on) kr_sp_sample_done(); } while (0)
+#define KR_SCSP_POS_FRAME_DONE() do { if (kr_sp_req_on) kr_sp_frame_done(); } while (0)
+#define KR_SCSP_SND_TAG(a) do { if (kr_scsp_pos) kr_sp_tag(a); } while (0)
+#define KR_SCSP_POS_SYNCED(at_end) kr_sp_synced(at_end)
 /* vdp2.c Vdp2HBlankIN: copy the vertical cell-scroll table per line into cell_scroll_data (upstream: 1). Off: the GX2
    renderer reads the table from its VRAM copy (gxr_vdp2.c) and nothing reads cell_scroll_data */
 #define KR_VDP2_CELL_SCROLL 0
@@ -95,6 +107,13 @@ void kr_scsp_req_frame_sync(int n);
 #define KR_SCSP_REQ_FRAME_SYNC(n) ((void)0)
 #define KR_SCSP_FRAME_START(cycles) 0
 #define KR_SCSP_FRAME_END() ((void)0)
+#define KR_SCSP_POS_FRAME(defer, cycles, carry) 0
+#define KR_SCSP_POS_REQ() 0
+#define KR_SCSP_POS(d, ndec) ((void)0)
+#define KR_SCSP_POS_SAMPLE() ((void)0)
+#define KR_SCSP_POS_FRAME_DONE() ((void)0)
+#define KR_SCSP_SND_TAG(a) ((void)0)
+#define KR_SCSP_POS_SYNCED(at_end) ((void)0)
 #define KR_VDP2_CELL_SCROLL 1
 #endif
 

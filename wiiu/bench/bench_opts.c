@@ -171,6 +171,7 @@ static int key_core(const char *line, char *v)
     else if (!strcmp(line, "scudsp")) cfg.scu_dsp = atoi(v);
     else if (!strcmp(line, "scspsync")) cfg.scsp_sync_on = atoi(v);
     else if (!strcmp(line, "scspreq")) cfg.scsp_req_on = atoi(v);
+    else if (!strcmp(line, "scsppos")) cfg.scsp_pos = atoi(v);
     else if (!strcmp(line, "jitpool")) cfg.jit_pool = atoi(v);
     else if (!strcmp(line, "jitmac")) cfg.jit_mac = atoi(v);
     else if (!strcmp(line, "jitreuse")) cfg.jit_reuse = atoi(v);
@@ -315,6 +316,7 @@ void defaults(void)
     cfg.scu_dsp = 1;
     cfg.scsp_sync_on = 1;
     cfg.scsp_req_on = 1;
+    cfg.scsp_pos = 0;
     cfg.jit_pool = 0;
     cfg.jit_mac = cfg.jit_reuse = 1;
     cfg.f5 = 1;

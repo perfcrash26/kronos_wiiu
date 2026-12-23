@@ -1,0 +1,12 @@
+# krppc-mutation: B9b-2: early reads not checked at the sync | expect: S2b
+--- a/wiiu/core/scsp_pos.c	2026-12-22 13:36:59
++++ b/wiiu/core/scsp_pos.c	2026-12-22 13:36:59
+@@ -241,7 +241,7 @@
+ 	/* before the log: its writes are the SH-2's, which never tag */
+ 	for (i = 0; i < nrd; i++) {
+ 		const u32 g = rdl[i] & 0xFFFF, h = rdl[i] >> 16;
+-		if (bit(kr_sp_ever, g) || bit(kr_sp_ever, h)) {
++		if (0) {
+ 			kr_sp_st.miss++;	/* the sound side wrote it this frame: the early read may differ */
+ 			kr_scsp_miss++;
+ 		}

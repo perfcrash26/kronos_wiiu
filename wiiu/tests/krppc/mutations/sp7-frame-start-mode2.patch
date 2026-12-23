@@ -1,0 +1,12 @@
+# krppc-mutation: B9b-2: test mode 2 overlaps unmasked frames too | expect: S2e
+--- a/wiiu/core/scsp_pos.c	2026-12-22 13:36:59
++++ b/wiiu/core/scsp_pos.c	2026-12-22 13:36:59
+@@ -125,7 +125,7 @@
+ 		kr_sp_acc_on = mode == KR_SP_P1ACC;
+ 		return 0;
+ 	}
+-	if (mode == KR_SP_P1ACC || carry != 0 || cycles % 256 != 0)
++	if (carry != 0 || cycles % 256 != 0)
+ 		return 0;	/* the sound thread's frame must be the CPU frame's, step for step */
+ 	nsamp = (u32)(cycles / 256);
+ 	nreq = 0;
