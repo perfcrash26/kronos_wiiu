@@ -2,19 +2,20 @@
 
 A native Wii U port of **Kronos**, the most recently updated fork of Yabause.
 
-NOTICE: this is an experimental build, not a release. The 3D games tested run at 56 to 91 percent of full speed,
+NOTICE: this is an experimental build, not a release. The 3D games tested run at 60 to 94 percent of full speed,
 so their sound stutters. It is a test bed for performance and usability work on the Wii U.
 
 This project only exists because of the work of the Kronos and Yabause developers and everyone before them, the
 libretro project, the CafeGLSL shader compiler, the wut toolchain and the Wii U homebrew community.
 
-**Version Exp2** (based on Kronos 2.7.0, upstream commit `e21fe2f98`).
+**Version Exp3** (based on Kronos 2.7.0, upstream commit `e21fe2f98`).
 
 See: AI / Claude Disclosure below
 
-## Status as of Exp2
+## Status as of Exp3
 
-Games boot and most major glitches are fixed. 56 to 91 % of full speed in the 3 measured games (Exp1: 48 to 61 %);
+Games boot and most major glitches are fixed. 60 to 94 % of full speed in the 3 measured games (Exp2: 56 to 91 %,
+Exp1: 48 to 61 %);
 see [benches](wiiu/BENCHES-WiiU.md). What changed: [build notes](wiiu/BUILD-NOTES-WiiU.md).
 
 See also:
@@ -31,7 +32,7 @@ Requires a Wii U running the Aroma homebrew environment, your own Saturn BIOS an
 2. Put the Saturn BIOS in `sd:/wiiu/kronos/system/`, named `mpr-17933.bin` or `saturn_bios.bin`.
 3. Put your games in `sd:/wiiu/kronos/games/`: `.cue` with its track files, `.chd` or `.iso`. One folder per game is
    fine (one level deep).
-4. Launch **Kronos Exp2** from the Wii U Menu and pick a game.
+4. Launch **Kronos Exp3** from the Wii U Menu and pick a game.
 
 Files under `sd:/wiiu/kronos/` (the app creates all but the first two):
 

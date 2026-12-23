@@ -3,6 +3,21 @@
 Measured on a Wii U with `wiiu/bench` (the player's emulation, default settings), from a save state over 1,200
 frames. 100% = full speed. Runs repeat within half a point.
 
+## Exp3
+
+The Exp2 scenes, runs and core settings.
+
+| Game | Speed | Exp2 |
+|---|---|---|
+| NiGHTS into Dreams | 81.3% | 81.3% |
+| Sonic R | 94.0% | 90.8% |
+| Marvel Super Heroes vs. Street Fighter | 59.7% | 56.5% |
+| Contra: Legacy of War | not measured | not measured |
+
+The SCU DSP's idle loop in one step saves 1.6 ms a frame in MSHvSF and 0.7 ms in Sonic R. Sound-chip work beside
+the CPUs (bench key `scsppos=1`, off in the player) saves 1.9 ms more in MSHvSF (64.2%); it is off because it moves
+some sounds by part of a frame.
+
 ## Exp2
 
 The Exp1 scenes and turns, 1,260 frames, two runs each (within 0.25 ms a frame), on the release build's core

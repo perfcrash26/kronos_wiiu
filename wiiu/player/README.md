@@ -4,8 +4,8 @@ Users: see [README-WiiU.md](../../README-WiiU.md). Building: see [BUILDING-WiiU.
 
 ## Builds
 
-`KR_RELEASE=1` on `build-core.sh` and `build-player.sh` makes the release ("Exp2"): no logging, no measurement, no
-test hooks. Without it you get "Exp2 diag", with logging and the test hooks below. `BUILD_ID=<tag>` adds a tag to
+`KR_RELEASE=1` on `build-core.sh` and `build-player.sh` makes the release ("Exp3"): no logging, no measurement, no
+test hooks. Without it you get "Exp3 diag", with logging and the test hooks below. `BUILD_ID=<tag>` adds a tag to
 the tile.
 
 ## Screens

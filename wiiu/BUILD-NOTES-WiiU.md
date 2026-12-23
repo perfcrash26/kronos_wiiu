@@ -2,6 +2,15 @@
 
 Latest first. Speeds: [BENCHES-WiiU.md](BENCHES-WiiU.md). Issues: [KNOWN-ISSUES-WiiU.md](KNOWN-ISSUES-WiiU.md).
 
+## Exp3
+
+- SCU DSP: its idle loop runs in one step (MSHvSF and Sonic R faster).
+- Fixed: horizontal stripes in the NiGHTS intro and Sonic Team logo (a bitmap layer with line scroll read past its
+  row end); the NiGHTS title, the one high-resolution screen, showed at half height.
+- Sound: the sound chip can run beside the CPUs (bench key `scsppos=1`); off.
+- Player: tiles "Kronos Exp3" and "Kronos Exp3 diag", so both builds fit on one card.
+- Tests: SCU DSP and sound-chip unit tests, planted faults, renderer tests in `wiiu/tests/gxr`.
+
 ## Exp2
 
 - SH-2 recompiler: jumps through registers find their target in generated code (jump cache); poll loops on Work

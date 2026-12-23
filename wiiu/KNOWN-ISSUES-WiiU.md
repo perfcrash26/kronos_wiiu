@@ -2,6 +2,12 @@
 
 Latest first.
 
+## Exp3
+
+- **Speed:** 60 to 94 %, so sound still stutters.
+- The Exp1 items below still apply, except the shader compile at a game's first start (gone since Exp2) and the
+  NiGHTS lines (fixed: they were not interlace but a bitmap with line scroll).
+
 ## Exp2
 
 - **Speed:** 56 to 91 %, so sound still stutters.
