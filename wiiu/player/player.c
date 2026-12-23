@@ -35,6 +35,8 @@
  *                           diag builds
  *   fsraw=0|1               disc reads below Aroma's FS hooks (default 1, fsraw_wiiu.c)
  *   audio=0                 no AX (timer pacing)
+ *   gx_bmpls=0              renderer: a bitmap with line scroll wraps inside its rows (the old path; default 1 reads
+ *                           on into the next row as Kronos-GL: NiGHTS intro movie, wiiu/tests/gxr)
  *   timing=fast|accurate|exact   the Timing setting for every game (over gamecfg's), for tests
  *   kronos_<option>=<v>     a core option (yabause/src/libretro/libretro_core_options.h)
  *   scene_shotevery=<n>     while a scene records: the composed picture after every n-th recorded frame to
@@ -101,6 +103,7 @@ static char opt_key[MAX_OPTS][48], opt_val[MAX_OPTS][48];
 static int n_opts;
 static char cfg_autostart[100];
 static int cfg_hash_every, cfg_fixedtime, cfg_audio = 1;
+static int cfg_bmp_ls = 1;	/* config.txt gx_bmpls=0: bitmap line scroll wraps in the row (the old renderer path, gxr.h) */
 static int cfg_timing_force = -1;	/* timing=: every game's Timing (tests) */
 #if !KR_RELEASE	/* diag builds: the test keys */
 static char cfg_test_input[300], cfg_loadstate[100];
@@ -152,6 +155,7 @@ static void read_config(void)
 		*v++ = 0;
 		if (!strcmp(k, "fsraw")) wiiu_fsraw_on = atoi(v);
 		else if (!strcmp(k, "audio")) cfg_audio = atoi(v);
+		else if (!strcmp(k, "gx_bmpls")) cfg_bmp_ls = atoi(v);
 		else if (!strncmp(k, "kronos_", 7)) set_opt(k, v);
 #if !KR_RELEASE	/* diag builds: the test keys */
 		else if (!strcmp(k, "autostart")) snprintf(cfg_autostart, sizeof(cfg_autostart), "%s", v);
@@ -1461,6 +1465,7 @@ int main(int argc, char **argv)
 	/* the GX2 renderer's thread, up before any game: the menus need a screen */
 	gxr_set_log(gxr_line);
 	gxr_bench_options(1, 0, NULL, "player");
+	gxr_bench_bitmap_ls(cfg_bmp_ls);
 	render_ok = gxr_start();
 	blog("render thread %s", render_ok ? "started" : "FAILED");
 	if (cfg_audio) {

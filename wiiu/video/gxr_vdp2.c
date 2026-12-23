@@ -671,9 +671,28 @@ static inline void nbg_line_model(int id, unsigned l, unsigned w, const struct n
 	}
 }
 
+/* a bitmap with line scroll (path 3): the line's start dot, read on linearly from there (the fs_nbg bitmap branch takes
+ * L1.w = start), past the end of a bitmap row into the next one, as Kronos-GL Vdp2DrawBitmapLineScroll does. NiGHTS's
+ * intro movie packs its 352-dot lines back to back at any horizontal offset (wrapped inside the row they showed lines
+ * of other picture lines). Row and offset as Kronos-GL: the start's row is one up when the line's offset plus the
+ * scroll wrapped (its "sv - 1"). Switch: gxr_bench_bitmap_ls (bench bmpls=, player gx_bmpls=). */
+int gxr_bmp_ls_linear = 1;
+
+static float bitmap_line_start(const struct nreg *q, int ls, int h, const float *L0)
+{
+	int bw = (q->bmsz & 2) ? 1024 : 512, bh = (q->bmsz & 1) ? 512 : 256;
+	int sh = (int)floorf(L0[0] / 256.0f) & (bw - 1), sv = (int)L0[1] & (bh - 1), n0;
+	if ((ls & 1) && h >= 0 && h < sh && sv > 0)
+		sv -= 1;
+	n0 = sh + sv * bw;
+	if (q->cn == 0)
+		n0 &= ~3;
+	return (float)n0;
+}
+
 /* the real picture's line l: this line's registers, table entry of the line's interval */
 static inline void nbg_line_real(int id, unsigned l, const struct nreg *q, const struct nbg_cfg *c, int linemask,
-				 float *L0, float *L1)
+				 int path, float *L0, float *L1)
 {
 	int zx = id < 2 ? (int)((q->zmx & 0x7FF00) >> 8) : 256;
 	int zy = id < 2 ? (int)((q->zmy & 0x7FF00) >> 8) : 256;
@@ -689,6 +708,8 @@ static inline void nbg_line_real(int id, unsigned l, const struct nreg *q, const
 		L0[1] = (float)(q->scy + ((int)l & linemask) + v);
 	else
 		L0[1] = (float)((((q->scy << 8) | q->scyd) + (int)l * zy) >> 8);
+	if (path == 3 && gxr_bmp_ls_linear)
+		L1[3] = bitmap_line_start(q, c->ls, h, L0);
 }
 
 /* the per-line table (model or real) */
@@ -718,7 +739,7 @@ static void nbg_lines(int id, unsigned nl, unsigned w, int model, struct nbg *s,
 		} else {
 			prio = q.prio;
 			shown = nbg_on(id, rl);
-			nbg_line_real(id, l, &q, c, linemask, L0, L1);
+			nbg_line_real(id, l, &q, c, linemask, s->path, L0, L1);
 		}
 		L0[3] = (float)(shown + 2 * prio);
 		if (l < nl && (uint32_t)cr > fi->cram_max && cr < GXR_CRAM_ROWS)

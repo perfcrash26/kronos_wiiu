@@ -20,6 +20,7 @@ extern uint32_t gxr_n_lines, gxr_frame_pal;
 extern uint8_t gxr_cram[GXR_CRAM_ROWS][4096];
 extern int gxr_cram_live_dirty;			/* row GXR_CRAM_LIVE changed since its last GPU upload */
 extern uint32_t gxr_vdp1_tvmr;			/* VDP1 TVMR as last recorded (8-bit framebuffer: no sprite CC) */
+extern int gxr_bmp_ls_linear;			/* gxr_vdp2.c: bitmap line scroll read on linearly (gxr_bench_bitmap_ls) */
 
 void gxr_log(const char *fmt, ...) __attribute__((format(printf, 1, 2)));
 

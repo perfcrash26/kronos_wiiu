@@ -47,6 +47,8 @@
  *       tv=0|1|2|3   (GX2 renderer: TV picture size, gxcore gxc_present_set_tv: 0 auto = WHBGfx's, 1 1080p, 2 720p,
  *                     3 854x480 = one picture for TV and GamePad; tv= in the "GXR ... present" line)
  *       shsrc=1      (config.txt: the renderer compiles its GLSL text instead of loading the offline .gsh; diag builds)
+ *       bmpls=0|1   (GX2 renderer: a bitmap with line scroll is read on linearly past the end of a row, as Kronos-GL; 0 =
+ *                    the old wrap in the row, NiGHTS intro lines; default 1)
  *       ledger=0|1   (the core's emulation-thread time ledger, wiiu/measure/krledger.h: a LEDGER line per STATS line)
  *       census=0|1 censusfrom=<f>   (GX2: the graphics census, wiiu/measure/krcensus.h: "census" + "CENSUS" lines at
  *                    the end of the run, means per frame from frame censusfrom (default 60); counts only)
@@ -148,6 +150,7 @@ extern void gxr_bench_gx_invalidate(int mode) __attribute__((weak));
 extern void gxr_bench_present_mode(int mode) __attribute__((weak));
 extern void gxr_bench_present_tv(int tv) __attribute__((weak));
 extern void gxr_bench_shaders_from_text(int on) __attribute__((weak));
+extern void gxr_bench_bitmap_ls(int on) __attribute__((weak));
 extern void gxr_bench_frame(uint32_t frame) __attribute__((weak));
 /* block hotness (wiiu/sh2_ppc/krhot.h) and the warm/cold block replay (wiiu/measure/krreplay.h); weak: a core without them */
 extern int krhot_on __attribute__((weak));
@@ -290,6 +293,8 @@ static void setup_renderer(void)
         gxr_bench_present_mode(cfg.pres_mode);
     if (gxr_bench_present_tv)
         gxr_bench_present_tv(cfg.tv_size);
+    if (gxr_bench_bitmap_ls)
+        gxr_bench_bitmap_ls(cfg.bmp_ls);
 }
 
 /* the measurement that must be set before the first block is compiled */

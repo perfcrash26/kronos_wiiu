@@ -187,6 +187,7 @@ static int key_core(const char *line, char *v)
     else if (!strcmp(line, "shadercache")) { /* gone with the SD shader cache (offline .gsh): older option files still name it */ }
     else if (!strcmp(line, "shsrc")) cfg.shaders_text = atoi(v);	/* per launch: read before the first run */
     else if (!strcmp(line, "shotppm")) cfg.shot_ppm = atoi(v);
+    else if (!strcmp(line, "bmpls")) cfg.bmp_ls = atoi(v);	/* GX2: bitmap line scroll read on linearly (gxr.h) */
     else
         return 0;
     return 1;
@@ -319,6 +320,7 @@ void defaults(void)
     cfg.f5 = 1;
     cfg.jit_bus = cfg.jit_loop = cfg.jit_jc = 1;
     cfg.f4l = 1;
+    cfg.bmp_ls = 1;
     cfg.jit_selftest = 0;
     cfg.cpu_every = 0;
 #ifdef __WIIU__

@@ -23,6 +23,7 @@ void gxr_bench_gx_invalidate(int mode);	/* gxinv=: debug switches (gxr_gpu.h gxr
 void gxr_bench_present_mode(int mode);	/* pres=: frame pacing (gxr_present.h GXR_PRES_*), before the game loads */
 void gxr_bench_present_tv(int tv);	/* tv=: TV picture size (gxr_present.h gxr_present_tv), before the game loads */
 void gxr_bench_shaders_from_text(int on);	/* shsrc=1: compile the GLSL text, not the .gsh (diag builds) */
+void gxr_bench_bitmap_ls(int on);	/* bmpls=0: bitmap line scroll wraps in the row (the old real path); 1 (default): read on linearly (gxr_vdp2.c) */
 void gxr_bench_frame(uint32_t frame);	/* before each retro_run: frame tag (1-based, = refrun's shot numbers) */
 void gxr_bench_after_loadstate(void);	/* VDP RAM was replaced behind the recorder's back */
 void gxr_bench_report(const char *label, int frame);	/* VREC / GXR statistics lines through the log */

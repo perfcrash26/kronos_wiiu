@@ -92,6 +92,7 @@ typedef struct {
     int jit_selftest;	/* jitselftest=1: run it after the first frame (a JITSELFTEST line; it flushes the recompiler) */
     int cpu_every;	/* cpuevery=<n>: a CPU line (both SH-2s, CD block registers) every n frames */
     int shaders_text;	/* shsrc=0|1 (config.txt, per launch): compile the GLSL text, not the offline .gsh (diag builds) */
+    int bmp_ls;	/* bmpls=0|1: GX2 renderer, bitmap line scroll read on linearly past the row end (default 1; 0 = the old wrap) */
     time_t fixed_time;	/* time=<epoch seconds> */
 } bench_cfg;
 extern bench_cfg cfg;

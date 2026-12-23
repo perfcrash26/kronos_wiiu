@@ -93,6 +93,11 @@ void gxr_bench_shaders_from_text(int on)
 {
 	gxr_gpu_shaders_from_text(on);
 }
+
+void gxr_bench_bitmap_ls(int on)
+{
+	gxr_bmp_ls_linear = on;
+}
 static char opt_shot_dir[400], opt_label[64] = "run";
 
 void gxr_bench_options(int present, int shot_every, const char *shot_dir, const char *label)
