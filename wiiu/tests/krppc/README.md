@@ -56,7 +56,7 @@ Gates of a recompiler change (all on the same commit; krppc-all.sh covers the fi
 | game logs replay `same` (H16) | `krppc_unit -g <log> -b <ROM> [-k f5=0]`, both runners |
 | x86 speed | kronos_bench ms per frame, old and new commit back to back on one host |
 | player screens (a player change) | `wiiu/tests/player/player-ui-test.sh` (its README) |
-| renderer x86 render tests (a renderer change) | `wiiu/tests/gxr/gxr-test.sh` (its README) |
+| renderer x86 tests (a renderer or present change) | `wiiu/tests/gxr/gxr-test.sh` (its README) |
 
 Coverage (H15): `wiiu/tools/krppc-coverage.sh`: every line of krppc*.c and krblk*.c the suite never executes needs a line
 with its reason in `coverage-waivers.txt`; a new emitter path without a test fails.

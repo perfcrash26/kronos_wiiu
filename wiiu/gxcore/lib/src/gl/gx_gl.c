@@ -373,6 +373,7 @@ int gxc_readback(gxc_tex *rt, void *dst, unsigned pitch)
 }
 
 void gxc_present_set_scale(enum gxc_present_scale s) { (void)s; }
+void gxc_present_set_display_size(unsigned w, unsigned h) { (void)w; (void)h; }
 void gxc_present_set_tv(enum gxc_present_tv tv) { (void)tv; }
 gxc_tex *gxc_present_screen(enum gxc_screen s) { (void)s; return NULL; }
 int gxc_present(gxc_tex *rt) { (void)rt; glFlush(); st.presents++; return GXC_PRESENT_DONE; }

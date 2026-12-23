@@ -326,13 +326,14 @@ void ui_present(const uint32_t *rgba)
 void player_ui_backdrop(int on)
 {
 	const uint8_t *p = NULL;
-	unsigned w = 0, h = 0;
+	unsigned w = 0, h = 0, sw = 0, sh = 0;
 	if (on && render_ok) {
 		gxr_drain();	/* the frames run so far are composed */
 		p = gxr_ui_snapshot(&w, &h);
 		blog("menu: backdrop %ux%u%s", w, h, p ? "" : " (none)");
+		gxr_display_size(w, h, &sw, &sh);	/* the shape the game picture has on screen */
 	}
-	ui_set_backdrop(p, w, h);
+	ui_set_backdrop(p, w, h, sw, sh);
 }
 
 /* ---- memory hashes (as kronos_bench's MEM lines): work RAM and sound RAM are host-order 16-bit words, VDP1/VDP2

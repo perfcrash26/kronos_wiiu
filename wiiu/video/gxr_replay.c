@@ -172,7 +172,7 @@ static int gpu_init(void)
 	}
 	/* the present program and screen targets too, now, while the heap is unfragmented (a first present after the shot
 	   read-backs had CafeGLSL crash in Cemu): a border-only frame */
-	gxr_present_ui(NULL);
+	gxr_present_ui(NULL, 0);
 	glog("GXR gpu up: backend=%s pres=%d in %.1f ms", gxr_gpu_backend(), gxr_present_get_mode(),
 	     vrec_ticks_us(vrec_ticks() - t0) / 1000.0);
 	return 1;
@@ -529,10 +529,10 @@ static void ui_work(void)
 			t_ui = gxc_tex_create(GXR_UI_W, GXR_UI_H, GXC_RGBA8, 0);
 		if (t_ui) {
 			gxc_tex_upload(t_ui, 0, 0, GXR_UI_W, GXR_UI_H, ui_buf, GXR_UI_W * 4);
-			gxr_present_ui(t_ui);
+			gxr_present_ui(t_ui, 0);
 		}
 	} else if (t_out && have_frame)
-		gxr_present_ui(t_out);	/* back to the game's last picture */
+		gxr_present_ui(t_out, 1);	/* back to the game's last picture */
 	__atomic_store_n(&ui_drawn, s, __ATOMIC_RELEASE);
 }
 

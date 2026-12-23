@@ -41,5 +41,9 @@ void gxr_final_shutdown(void);	/* Wii U: after ProcUI released the foreground; G
 #define GXR_UI_H 480
 int gxr_ui_show(const uint32_t *rgba);
 const uint8_t *gxr_ui_snapshot(unsigned *w, unsigned *h);
+/* a Saturn picture's display size (gxr_present.c gives it to gxcore's gxc_present_set_display_size): hi-res widths
+ * (640, 704 dots) count half, double-density heights (448, 480, 512 lines) half, so every TV mode shows at the shape of
+ * 320 / 352 x 224 / 240 / 256 (the TV draws a hi-res dot half as wide, a double-density line half as tall). Pure. */
+void gxr_display_size(unsigned w, unsigned h, unsigned *dw, unsigned *dh);
 
 #endif

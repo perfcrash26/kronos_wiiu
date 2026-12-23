@@ -23,18 +23,22 @@ static inline uint32_t over(uint32_t dst, uint32_t src, unsigned c)
 	return r << 24 | g << 16 | b << 8 | da;
 }
 
-void ui_set_backdrop(const uint8_t *rgba, unsigned w, unsigned h)
+void ui_set_backdrop(const uint8_t *rgba, unsigned w, unsigned h, unsigned shape_w, unsigned shape_h)
 {
 	unsigned x, y, dw, dh, x0, y0;
 	have_backdrop = 0;
 	if (!rgba || !w || !h)
 		return;
-	/* fit, aspect kept (nearest), the rest black */
+	if (!shape_w || !shape_h) {
+		shape_w = w;
+		shape_h = h;
+	}
+	/* fit at the shape (nearest), the rest black */
 	dw = UI_W;
-	dh = UI_W * h / w;
+	dh = UI_W * shape_h / shape_w;
 	if (dh > UI_H) {
 		dh = UI_H;
-		dw = UI_H * w / h;
+		dw = UI_H * shape_w / shape_h;
 	}
 	x0 = (UI_W - dw) / 2;
 	y0 = (UI_H - dh) / 2;

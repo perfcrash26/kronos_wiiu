@@ -110,6 +110,15 @@ int gxc_readback(gxc_tex *rt, void *dst, unsigned pitch);
 
 enum gxc_present_scale { GXC_PRESENT_NEAREST = 0, GXC_PRESENT_LINEAR, GXC_PRESENT_INTEGER };
 void gxc_present_set_scale(enum gxc_present_scale s);
+/* the picture's display size: present fits (and INTEGER multiplies) this w x h instead of rt's texel size and stretches
+ * rt to it, for guest modes whose dots are not square (a doubled width or line count shown at the normal shape).
+ * 0 x 0 = rt's own size (the default). Kept until set again; applies to every later present. GL: ignored. */
+void gxc_present_set_display_size(unsigned w, unsigned h);
+/* the rectangle present gives a pic_w x pic_h picture (texels or display size) on a scr_w x scr_h screen: x, y, w, h in
+ * screen pixels (x, y whole). Pure; every back-end (tests, shots). */
+struct gxc_present_rect { float x, y, w, h; };
+void gxc_present_fit(unsigned scr_w, unsigned scr_h, unsigned pic_w, unsigned pic_h, enum gxc_present_scale s,
+		     struct gxc_present_rect *r);
 /* TV picture size; the TV scaler fills the screen from it. Present GPU time scales with its pixels (draw + scan copy).
  * AUTO = WHBGfx's (1920x1080 on a 1080i/p system setting, 1280x720 on 720p, else 854x480). Others: gxcore sets its own
  * TV scan buffer (MEM2) at the next present and again after each ProcUI acquire. 480P is the GamePad's size: one
@@ -120,10 +129,10 @@ void gxc_present_set_tv(enum gxc_present_tv tv);
  * next present. GL: NULL. */
 enum gxc_screen { GXC_SCREEN_TV = 0, GXC_SCREEN_DRC = 1 };
 gxc_tex *gxc_present_screen(enum gxc_screen s);
-/* rt scaled to fit (aspect kept) on the TV and the GamePad: one full-screen pass a picture (rt inside, border colour
- * around: every pixel written once, no clear) into WHBGfx's TV / GamePad colour-buffer memory (MEM1), both drawn, then
- * both scan copies, then the swap. NULL = border colour only. Keeps the caller's target, viewport and scissor; the
- * program must be bound again.
+/* rt scaled to fit (aspect kept: rt's size or the display size) on the TV and the GamePad: one full-screen pass a
+ * picture (rt inside, border colour around: every pixel written once, no clear) into WHBGfx's TV / GamePad
+ * colour-buffer memory (MEM1), both drawn, then both scan copies, then the swap. NULL = border colour only. Keeps the
+ * caller's target, viewport and scissor; the program must be bound again.
  * gxc_present blocks as WHBGfx does: waits for the previous flip before drawing (WHBGfxBeginRender) and for the GPU
  * after the swap (GX2DrawDone, as WHBGfxFinishRender). gxc_present_try never waits: GXC_PRESENT_BUSY at once when a flip
  * is still pending (nothing drawn; the caller keeps, replaces or drops the frame: its pacing policy), else draws, swaps

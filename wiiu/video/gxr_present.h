@@ -28,8 +28,9 @@ int gxr_present_get_mode(void);
 int gxr_present_want_compose(void);	/* 0: DROP and a flip is pending (the caller skips this compose) */
 /* a composed game picture (the timer's COMPOSED mark is done): presented now, or kept pending (REPLACE / DROP) */
 void gxr_present_frame(gxc_tex *t);
-/* the player's screens: t shown at once (blocking; a pending game picture is dropped) */
-void gxr_present_ui(gxc_tex *t);
+/* the player's screens: t shown at once (blocking; a pending game picture is dropped); game: t is a game picture (the
+ * last one, back after a menu), shown at its display shape */
+void gxr_present_ui(gxc_tex *t, int game);
 /* a pending picture goes out when the flip is done; cheap to call often (checks the flip at most every 500 us) */
 void gxr_present_poll(void);
 /* forget a pending picture (its texture is about to go) */

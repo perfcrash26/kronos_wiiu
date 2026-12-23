@@ -19,7 +19,7 @@ set(GXCORE_CAFEGLSL "${GXCORE_DEPS}/cafeglsl-1.0.0-rc1" CACHE PATH "CafeGLSL Wii
 
 set(C ${CMAKE_CURRENT_SOURCE_DIR}/src/common)
 set(GXCORE_SRC ${C}/log.c ${C}/swap.c ${C}/spsc.c ${C}/owner.c ${C}/pages.c ${C}/census.c ${C}/rtt.c ${C}/stream.c
-	${C}/prelude.c)
+	${C}/prelude.c ${C}/present_fit.c)
 if(GXCORE_BACKEND STREQUAL "gx2")
 	file(GLOB _gx2 ${CMAKE_CURRENT_SOURCE_DIR}/src/gx2/*.c ${CMAKE_CURRENT_SOURCE_DIR}/src/gx2/gsh/*.c)
 	list(APPEND GXCORE_SRC ${C}/layout.c ${C}/gx_copy.c ${C}/shaders_text.c ${_gx2})

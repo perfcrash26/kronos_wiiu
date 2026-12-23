@@ -454,7 +454,7 @@ int menu_launcher(const char *autostart, const char *message)
 
 	games_scan();
 	app_quit = 0;
-	ui_set_backdrop(NULL, 0, 0);
+	ui_set_backdrop(NULL, 0, 0, 0, 0);
 	if (!bios_find(bios, sizeof(bios)) || !n_games) {
 		if (!help_page()) {
 			ui_clear(0x000000ffu);

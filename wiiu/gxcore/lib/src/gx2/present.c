@@ -1,4 +1,5 @@
-/* gxcore present on GX2 (gx.h): the guest picture scaled to fit (aspect kept) on the TV and the GamePad.
+/* gxcore present on GX2 (gx.h): the guest picture scaled to fit (aspect kept, gxc_present_fit) on the TV and the
+ * GamePad.
  *
  * Per screen, one full-screen pass: rt where 0 <= uv <= 1, the border colour around it, so every pixel is written once
  * and nothing is cleared. The pass draws into a colour buffer laid over WHBGfx's own TV / GamePad colour-buffer memory
@@ -38,6 +39,7 @@ static gxc_prog *prog;
 static enum gxc_present_scale scale;
 static enum gxc_present_tv tv_want;
 static unsigned path;
+static unsigned disp_w, disp_h;	/* gxc_present_set_display_size: 0 = the texture's size */
 
 struct screen {
 	GX2ColorBuffer cb;	/* our view of the memory: the screen's size, RGBA8, default tiling */
@@ -56,6 +58,11 @@ static int acquire_registered;
 
 void gxc_present_set_scale(enum gxc_present_scale s) { scale = s; }
 void gxc_present_set_tv(enum gxc_present_tv tv) { tv_want = tv; }
+void gxc_present_set_display_size(unsigned w, unsigned h)
+{
+	disp_w = w && h ? w : 0;
+	disp_h = w && h ? h : 0;
+}
 void gxc_gx2_present_path(unsigned flags) { path = flags; }
 gxc_tex *gxc_present_screen(enum gxc_screen s) { return (unsigned)s < 2 ? shown[s] : NULL; }
 
@@ -180,30 +187,20 @@ static void quad(float x0, float y0, float x1, float y1, float u0, float v0, flo
 
 static void draw(struct screen *s, gxc_tex *rt)
 {
-	float W = (float)s->cb.surface.width, H = (float)s->cb.surface.height, sw, sh, w, h, x0, y0;
+	float W = (float)s->cb.surface.width, H = (float)s->cb.surface.height, w, h, x0, y0;
 	const float u[8] = { W, H, 0, 0, BORDER, BORDER, BORDER, 1.0f };
 	gxc_set_target(s->t);
 	gxc_blend(GXC_BLEND_NONE);
 	if (!rt || !prog || (path & GXC_GX2_PRESENT_CLEAR))
 		gxc_clear(BORDER, BORDER, BORDER, 1.0f);
 	if (rt && prog) {
-		sw = (float)gxc_tex_width(rt);
-		sh = (float)gxc_tex_height(rt);
-		w = W;
-		h = W * sh / sw;
-		if (h > H) {
-			h = H;
-			w = H * sw / sh;
-		}
-		if (scale == GXC_PRESENT_INTEGER) {	/* the largest whole multiple that fits */
-			float k = (float)(int)(w / sw);
-			if (k >= 1.0f) {
-				w = k * sw;
-				h = k * sh;
-			}
-		}
-		x0 = (float)(int)((W - w) / 2);
-		y0 = (float)(int)((H - h) / 2);
+		struct gxc_present_rect r;
+		gxc_present_fit(s->cb.surface.width, s->cb.surface.height, disp_w ? disp_w : gxc_tex_width(rt),
+				disp_w ? disp_h : gxc_tex_height(rt), scale, &r);
+		x0 = r.x;
+		y0 = r.y;
+		w = r.w;
+		h = r.h;
 		gxc_use(prog);
 		if (scale == GXC_PRESENT_LINEAR)
 			gxc_bind_tex_linear(0, rt);

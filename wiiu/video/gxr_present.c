@@ -4,6 +4,7 @@
 #include "gxcore/clock.h"
 #include "gxcore/gx.h"
 #include "gxcore/stream.h"
+#include "gxr.h"
 #include "gxr_gpu.h"
 #include "gxr_present.h"
 
@@ -42,15 +43,26 @@ static void after(void)
 		gxc_fence_wait(gxc_fence_submit());
 }
 
-/* one present attempt with the timer marks of the current frame (when marks is set) */
-static int put(gxc_tex *t, int block, int marks)
+void gxr_display_size(unsigned w, unsigned h, unsigned *dw, unsigned *dh)
+{
+	*dw = w >= 640 ? w / 2 : w;
+	*dh = h >= 400 ? h / 2 : h;
+}
+
+/* one present attempt with the timer marks of the current frame (when marks is set); game: t is a Saturn picture, shown
+   at its display shape (gxr_display_size), else at its own size */
+static int put(gxc_tex *t, int block, int marks, int game)
 {
 	uint64_t t0 = gxc_now_us(), dt;
+	unsigned dw = 0, dh = 0;
 	int r;
 	if (tv_set != tv_want) {
 		tv_set = tv_want;
 		gxc_present_set_tv((enum gxc_present_tv)tv_set);
 	}
+	if (game && t)
+		gxr_display_size(gxc_tex_width(t), gxc_tex_height(t), &dw, &dh);
+	gxc_present_set_display_size(dw, dh);
 	if (marks)
 		gxc_present_marks(gxr_ts_timer(), GXR_TS_PDRAWN, GXR_TS_PCOPIED, GXR_TS_PRESENTED);
 	r = block ? gxc_present(t) : gxc_present_try(t);
@@ -69,7 +81,7 @@ void gxr_present_frame(gxc_tex *t)
 	gxr_present_stats.frames++;
 	gxr_present_stats.last_us = 0;
 	if (mode == GXR_PRES_BLOCK) {
-		put(t, 1, 1);
+		put(t, 1, 1, 1);
 		gxr_present_stats.presented++;
 		return;
 	}
@@ -77,7 +89,7 @@ void gxr_present_frame(gxc_tex *t)
 		gxr_present_stats.replaced++;
 		pending = NULL;
 	}
-	if (put(t, 0, 1) == GXC_PRESENT_DONE) {
+	if (put(t, 0, 1, 1) == GXC_PRESENT_DONE) {
 		gxr_present_stats.presented++;
 		return;
 	}
@@ -85,10 +97,10 @@ void gxr_present_frame(gxc_tex *t)
 	next_poll_us = 0;
 }
 
-void gxr_present_ui(gxc_tex *t)
+void gxr_present_ui(gxc_tex *t, int game)
 {
 	pending = NULL;
-	put(t, 1, 0);
+	put(t, 1, 0, game);
 }
 
 void gxr_present_poll(void)
@@ -102,7 +114,7 @@ void gxr_present_poll(void)
 	next_poll_us = now + 500;
 	if (gxc_present_pending())
 		return;
-	if (put(pending, 0, 0) == GXC_PRESENT_DONE) {
+	if (put(pending, 0, 0, 1) == GXC_PRESENT_DONE) {
 		gxr_present_stats.presented++;
 		gxr_present_stats.deferred++;
 		pending = NULL;

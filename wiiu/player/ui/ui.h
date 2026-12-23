@@ -36,9 +36,9 @@ void ui_image(int x, int y, int w, int h, const uint8_t *rgba);
 void ui_draw_page(const char *title, const char *footer);
 void ui_show(void);					/* hand the canvas to the screen */
 void ui_hide(void);					/* the game picture again */
-/* the picture behind translucent ui_clear colours: RGBA8 rows (R, G, B, A bytes), w x h, scaled to fit with the
- * aspect kept; NULL: black */
-void ui_set_backdrop(const uint8_t *rgba, unsigned w, unsigned h);
+/* the picture behind translucent ui_clear colours: RGBA8 rows (R, G, B, A bytes), w x h, scaled to fit at the shape of
+ * shape_w x shape_h (0 x 0: w x h, the aspect kept); NULL: black */
+void ui_set_backdrop(const uint8_t *rgba, unsigned w, unsigned h, unsigned shape_w, unsigned shape_h);
 /* the frontend's: show an opaque UI_W x UI_H canvas (0xRRGGBBAA words), NULL: back to the game picture */
 void ui_present(const uint32_t *rgba);
 
